@@ -1,4 +1,4 @@
-"""Comando CLI para testar geração local de capa 1200x1200, cards HTML e vídeos MP4 (9:16 e 1:1)."""
+"""Comando CLI para testar geração local de capa 1200x1200, 3 cards HTML (claro/escuro) e vídeos MP4."""
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
@@ -12,9 +12,9 @@ from apps.media_studio.services.pipeline import (
 
 
 class Command(BaseCommand):
-    """Gera capa 1200x1200, cards informativos (Playwright) e vídeos MP4 (FFmpeg + TTS) para uma proposta."""
+    """Gera capa 1200x1200, 3 cards informativos (Playwright) e vídeos MP4 (FFmpeg + TTS) para uma proposta."""
 
-    help = "Executa o pipeline local de imagens e/ou vídeos (9:16 e 1:1) para uma OptimizationProposal."
+    help = "Executa o pipeline local de imagens (com tema/modelo/sombra) e/ou vídeos (9:16 e 1:1)."
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
@@ -36,6 +36,26 @@ class Command(BaseCommand):
             help="Gera uma imagem sintética via Pillow caso o anúncio seja mockado sem fotos reais.",
         )
         parser.add_argument(
+            "--theme",
+            type=str,
+            choices=["light", "dark"],
+            default="light",
+            help="Tema visual dos 3 cards informativos: 'light' (padrão) ou 'dark'.",
+        )
+        parser.add_argument(
+            "--rembg-model",
+            type=str,
+            choices=["u2netp", "silueta", "isnet-general-use"],
+            default=None,
+            help="Modelo ONNX do rembg: u2netp (5MB), silueta (43MB) ou isnet-general-use (176MB).",
+        )
+        parser.add_argument(
+            "--no-shadow",
+            action="store_true",
+            default=False,
+            help="Desativa a sombra de contato suave sob a base do produto na capa fundo branco.",
+        )
+        parser.add_argument(
             "--include-videos",
             action="store_true",
             default=False,
@@ -52,6 +72,9 @@ class Command(BaseCommand):
         proposal_id: int = options["proposal_id"]
         source_image: str | None = options.get("source_image")
         use_sample_image: bool = bool(options.get("use_sample_image"))
+        card_theme: str = options.get("theme") or "light"
+        rembg_model: str | None = options.get("rembg_model")
+        no_shadow: bool = bool(options.get("no_shadow"))
         include_videos: bool = bool(options.get("include_videos"))
         videos_only: bool = bool(options.get("videos_only"))
 
@@ -80,6 +103,9 @@ class Command(BaseCommand):
                     proposal=proposal,
                     source_image_path=source_image,
                     use_sample_image=use_sample_image,
+                    card_theme=card_theme,
+                    rembg_model=rembg_model,
+                    add_contact_shadow=not no_shadow,
                 )
                 generated_assets.extend(img_assets)
 
@@ -101,6 +127,11 @@ class Command(BaseCommand):
             extra_info = ""
             if "duration_seconds" in meta:
                 extra_info = f" | duração={meta['duration_seconds']}s | áudio={meta.get('has_audio')}"
+            elif "card_theme" in meta:
+                extra_info = (
+                    f" | tema={meta['card_theme']} | rembg={meta.get('rembg_model')} | "
+                    f"sombra={meta.get('add_contact_shadow')}"
+                )
             self.stdout.write(
                 f" - [{asset.asset_type}] {asset.width}x{asset.height}px "
                 f"({asset.file_size_bytes} bytes){extra_info}\n"

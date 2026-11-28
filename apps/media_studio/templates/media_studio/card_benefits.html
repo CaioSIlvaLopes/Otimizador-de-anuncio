@@ -4,93 +4,131 @@
   <meta charset="UTF-8">
   <title>Card Informativo — Benefícios</title>
   <style>
-    /* Paleta Estrita: Escuro #0b0f19 / #111827 / #182030, Azul #3b82f6, Laranja #f97316, Branco #ffffff (Sem roxo/verde) */
+    /* Paleta Estrita: Azul #3b82f6 e Laranja #f97316 (Zero roxo ou verde em ambos os temas) */
+    :root,
+    body.theme-light {
+      --bg-canvas: #f8fafc;
+      --bg-panel: #ffffff;
+      --bg-showcase: #ffffff;
+      --border-color: #e2e8f0;
+      --text-main: #0f172a;
+      --text-sub: #334155;
+      --accent-blue: #3b82f6;
+      --accent-orange: #f97316;
+      --panel-shadow: 0 10px 25px rgba(15, 23, 42, 0.06);
+    }
+
+    body.theme-dark {
+      --bg-canvas: #0b0f19;
+      --bg-panel: #182030;
+      --bg-showcase: #ffffff;
+      --border-color: #263248;
+      --text-main: #ffffff;
+      --text-sub: #cbd5e1;
+      --accent-blue: #3b82f6;
+      --accent-orange: #f97316;
+      --panel-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    }
+
     * {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
     }
+
     body {
       width: 1200px;
       height: 1200px;
       overflow: hidden;
-      background-color: #0b0f19;
-      color: #ffffff;
+      background-color: var(--bg-canvas);
+      color: var(--text-main);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 56px;
+      padding: 54px;
     }
+
     .card-header {
       display: flex;
       flex-direction: column;
       gap: 14px;
-      border-bottom: 2px solid #263248;
-      padding-bottom: 28px;
+      border-bottom: 3px solid var(--border-color);
+      padding-bottom: 26px;
     }
+
     .card-header__tag {
       display: inline-block;
       align-self: flex-start;
-      background-color: #f97316;
+      background-color: var(--accent-orange);
       color: #ffffff;
       font-size: 20px;
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.08em;
-      padding: 8px 20px;
+      padding: 8px 22px;
       border-radius: 999px;
     }
+
     .card-header__title {
       font-size: 42px;
       font-weight: 800;
-      line-height: 1.2;
-      color: #ffffff;
+      line-height: 1.18;
+      color: var(--text-main);
     }
+
     .card-body {
       display: grid;
-      grid-template-columns: 480px 1fr;
-      gap: 44px;
+      grid-template-columns: 470px 1fr;
+      gap: 42px;
       align-items: center;
       flex: 1;
-      margin: 32px 0;
+      margin: 28px 0;
     }
+
     .product-showcase {
-      width: 480px;
+      width: 470px;
       height: 760px;
-      background-color: #ffffff;
-      border: 4px solid #3b82f6;
+      background-color: var(--bg-showcase);
+      border: 4px solid var(--accent-blue);
       border-radius: 28px;
+      box-shadow: var(--panel-shadow);
       display: flex;
       align-items: center;
       justify-content: center;
       padding: 36px;
     }
+
     .product-showcase__img {
       max-width: 100%;
       max-height: 100%;
       object-fit: contain;
+      filter: drop-shadow(0 18px 24px rgba(15, 23, 42, 0.22));
     }
+
     .benefits-list {
       display: flex;
       flex-direction: column;
-      gap: 24px;
+      gap: 22px;
     }
+
     .benefit-item {
-      background-color: #182030;
-      border: 2px solid #263248;
-      border-left: 8px solid #3b82f6;
-      border-radius: 18px;
+      background-color: var(--bg-panel);
+      border: 2px solid var(--border-color);
+      border-left: 10px solid var(--accent-blue);
+      border-radius: 20px;
+      box-shadow: var(--panel-shadow);
       padding: 26px 28px;
       display: flex;
       align-items: center;
       gap: 22px;
     }
+
     .benefit-item__number {
-      width: 52px;
-      height: 52px;
+      width: 54px;
+      height: 54px;
       border-radius: 14px;
-      background-color: #3b82f6;
+      background-color: var(--accent-blue);
       color: #ffffff;
       font-size: 26px;
       font-weight: 800;
@@ -99,29 +137,32 @@
       justify-content: center;
       flex-shrink: 0;
     }
+
     .benefit-item__text {
       font-size: 28px;
       font-weight: 700;
-      color: #ffffff;
+      color: var(--text-main);
       line-height: 1.3;
     }
+
     .card-footer {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-top: 2px solid #263248;
+      border-top: 3px solid var(--border-color);
       padding-top: 22px;
-      color: #cbd5e1;
+      color: var(--text-sub);
       font-size: 20px;
-      font-weight: 600;
+      font-weight: 700;
     }
+
     .card-footer__accent {
-      color: #3b82f6;
+      color: var(--accent-blue);
       font-weight: 800;
     }
   </style>
 </head>
-<body>
+<body class="theme-{{ card_theme|default:'light' }}">
   <header class="card-header">
     <span class="card-header__tag">Principais Diferenciais</span>
     <h1 class="card-header__title">{{ product_title }}</h1>

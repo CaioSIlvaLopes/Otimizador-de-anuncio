@@ -1,4 +1,4 @@
-"""Estúdio de Cards Informativos 1200x1200 via Templates HTML/CSS + Playwright Headless Chromium."""
+"""Estúdio de Cards Informativos 1200x1200 via Templates HTML/CSS (Temas Claro/Escuro) + Playwright."""
 import base64
 from typing import Any
 
@@ -7,6 +7,8 @@ from playwright.sync_api import sync_playwright
 
 from apps.catalog.models import OptimizationProposal
 from apps.marketplaces.sanitizer import FORBIDDEN_ATTRIBUTE_IDS
+
+ALLOWED_CARD_THEMES: tuple[str, ...] = ("light", "dark")
 
 FACT_LABELS_PT: list[tuple[str, str]] = [
     ("brand", "Marca"),
@@ -17,6 +19,13 @@ FACT_LABELS_PT: list[tuple[str, str]] = [
     ("dimensions", "Dimensões"),
     ("weight", "Peso"),
 ]
+
+
+def resolve_card_theme(card_theme: str | None = None) -> str:
+    """Normaliza o tema do card para 'light' (padrão) ou 'dark'."""
+    if str(card_theme or "").strip().lower() == "dark":
+        return "dark"
+    return "light"
 
 
 def image_bytes_to_data_uri(
@@ -71,7 +80,7 @@ def _clean_verified_specs(proposal: OptimizationProposal) -> list[dict[str, str]
 
 
 def _clean_included_items(proposal: OptimizationProposal) -> list[str]:
-    """Retorna itens inclusos comprovados na embalagem (sem valores nulos)."""
+    """Retorna itens inclusos comprovados na embalagem (sem valores nulos ou SELLER_SKU)."""
     facts: dict[str, Any] = (
         proposal.extracted_facts_json
         if isinstance(proposal.extracted_facts_json, dict)
@@ -90,11 +99,38 @@ def _clean_included_items(proposal: OptimizationProposal) -> list[str]:
     return cleaned[:5]
 
 
+def _clean_usage_and_compatibility(proposal: OptimizationProposal) -> list[str]:
+    """Extrai usos práticos/compatibilidade comprovados de extracted_facts_json sem inventar dados."""
+    facts: dict[str, Any] = (
+        proposal.extracted_facts_json
+        if isinstance(proposal.extracted_facts_json, dict)
+        else {}
+    )
+    items: list[str] = []
+    for key in ("compatibility", "verified_features"):
+        raw_list = facts.get(key)
+        if isinstance(raw_list, list):
+            for entry in raw_list:
+                if entry is None:
+                    continue
+                text = str(entry).strip()
+                if text and text.lower() not in ("none", "null") and text not in items:
+                    items.append(text)
+    if not items and isinstance(proposal.card_highlights_json, list):
+        for hl in proposal.card_highlights_json:
+            text = str(hl or "").strip()
+            if text and text not in items:
+                items.append(text)
+    return items[:4]
+
+
 def build_benefits_card_html(
     proposal: OptimizationProposal,
     cutout_png_bytes: bytes,
+    card_theme: str = "light",
 ) -> str:
-    """Renderiza o HTML do Card 1 (Benefícios) com recorte real e até 4 destaques validados."""
+    """Renderiza o HTML do Card 1 (Benefícios) no tema 'light' ou 'dark'."""
+    theme = resolve_card_theme(card_theme)
     highlights_raw = (
         proposal.card_highlights_json
         if isinstance(proposal.card_highlights_json, list)
@@ -129,6 +165,7 @@ def build_benefits_card_html(
     ).strip()
 
     context = {
+        "card_theme": theme,
         "product_title": proposal.proposed_title,
         "product_type": product_type,
         "cutout_data_uri": image_bytes_to_data_uri(cutout_png_bytes, "image/png"),
@@ -140,8 +177,10 @@ def build_benefits_card_html(
 def build_specs_card_html(
     proposal: OptimizationProposal,
     cutout_png_bytes: bytes,
+    card_theme: str = "light",
 ) -> str:
-    """Renderiza o HTML do Card 2 (Ficha Técnica & Embalagem) apenas com fatos comprovados e sem SELLER_SKU."""
+    """Renderiza o HTML do Card 2 (Ficha Técnica) no tema 'light' ou 'dark' sem SELLER_SKU."""
+    theme = resolve_card_theme(card_theme)
     specs = _clean_verified_specs(proposal)
     included_items = _clean_included_items(proposal)
     facts_dict = (
@@ -154,6 +193,7 @@ def build_specs_card_html(
     ).strip()
 
     context = {
+        "card_theme": theme,
         "product_title": proposal.proposed_title,
         "product_type": product_type,
         "cutout_data_uri": image_bytes_to_data_uri(cutout_png_bytes, "image/png"),
@@ -161,6 +201,40 @@ def build_specs_card_html(
         "included_items": included_items,
     }
     return render_to_string("media_studio/card_specs.html", context)
+
+
+def build_package_card_html(
+    proposal: OptimizationProposal,
+    cutout_png_bytes: bytes,
+    card_theme: str = "light",
+) -> str:
+    """Renderiza o HTML do Card 3 (O Que Vem na Embalagem & Uso Prático) no tema 'light' ou 'dark'."""
+    theme = resolve_card_theme(card_theme)
+    included_items = _clean_included_items(proposal)
+    usage_items = _clean_usage_and_compatibility(proposal)
+
+    facts_dict = (
+        proposal.extracted_facts_json
+        if isinstance(proposal.extracted_facts_json, dict)
+        else {}
+    )
+    product_type = str(
+        facts_dict.get("product_type") or proposal.proposed_title
+    ).strip()
+
+    # Fallback seguro se included_items estiver vazio: usa destaques verificados sem inventar itens
+    if not included_items:
+        included_items = usage_items[:3] if usage_items else [product_type]
+
+    context = {
+        "card_theme": theme,
+        "product_title": proposal.proposed_title,
+        "product_type": product_type,
+        "cutout_data_uri": image_bytes_to_data_uri(cutout_png_bytes, "image/png"),
+        "included_items": included_items,
+        "usage_items": usage_items,
+    }
+    return render_to_string("media_studio/card_package.html", context)
 
 
 def render_html_to_image(

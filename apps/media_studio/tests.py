@@ -1,4 +1,4 @@
-"""Testes unitários rápidos e determinísticos do app media_studio (Fases 4A e 4B com mocks)."""
+"""Testes unitários rápidos e determinísticos do app media_studio (Fases 4A, 4B e Item 26 com mocks)."""
 import tempfile
 from io import BytesIO
 from pathlib import Path
@@ -24,11 +24,13 @@ from apps.media_studio.models import (
 )
 from apps.media_studio.services.card_studio import (
     build_benefits_card_html,
+    build_package_card_html,
     build_specs_card_html,
 )
 from apps.media_studio.services.cover_studio import (
     build_synthetic_sample_image,
     build_white_bg_cover,
+    refine_cutout_edges,
     save_cutout_png,
 )
 from apps.media_studio.services.pipeline import (
@@ -63,7 +65,7 @@ def _make_fake_cutout_rgba_bytes() -> bytes:
 
 
 class MediaStudioPhase4ATests(TestCase):
-    """Valida geração de capa 1200x1200, cards HTML, vídeos 9:16 e 1:1, orquestrador e fila queue_media."""
+    """Valida geração de capa 1200x1200 (sombra + bordas), 3 cards HTML (claro/escuro), vídeos e queue_media."""
 
     def setUp(self) -> None:
         self.account = MarketplaceAccount.objects.create(
@@ -131,59 +133,119 @@ class MediaStudioPhase4ATests(TestCase):
             status=ProposalStatus.PENDING_REVIEW,
         )
 
-    def test_build_white_bg_cover_produces_1200x1200_pure_white_corners_and_centered_product(
+    def test_refine_cutout_edges_removes_weak_alpha_noise_and_preserves_opaque_core(
         self,
     ) -> None:
-        """build_white_bg_cover deve gerar JPEG 1200x1200 com cantos #FFFFFF e produto centralizado."""
-        cutout_img = Image.open(BytesIO(_make_fake_cutout_rgba_bytes())).convert("RGBA")
-        jpeg_bytes = build_white_bg_cover(
+        """refine_cutout_edges deve zerar ruído alpha < 20 mantendo pixels opacos do produto intactos."""
+        noisy = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+        # Ruído fantasma de fundo com alpha=12 nas bordas
+        noisy.putpixel((5, 5), (120, 120, 120, 12))
+        noisy.putpixel((195, 195), (120, 120, 120, 18))
+        # Produto central opaco (alpha=255) de (50, 50) a (149, 149)
+        for x in range(50, 150):
+            for y in range(50, 150):
+                noisy.putpixel((x, y), (40, 80, 180, 255))
+
+        refined = refine_cutout_edges(noisy)
+        # Como o ruído externo (< 20) foi zerado, o crop por getbbox() resulta exatamente em 100x100
+        self.assertEqual(refined.size, (100, 100))
+        _, _, _, alpha_val = refined.getpixel((50, 50))
+        self.assertEqual(alpha_val, 255)
+
+    def test_build_white_bg_cover_produces_1200x1200_pure_white_corners_and_contact_shadow(
+        self,
+    ) -> None:
+        """build_white_bg_cover deve manter cantos #FFFFFF e desenhar sombra sob a base quando add_contact_shadow=True."""
+        cutout_img = refine_cutout_edges(
+            Image.open(BytesIO(_make_fake_cutout_rgba_bytes())).convert("RGBA")
+        )
+        jpeg_with_shadow = build_white_bg_cover(
             cutout_image=cutout_img,
             canvas_size=1200,
             padding_ratio=0.08,
+            add_contact_shadow=True,
+        )
+        jpeg_no_shadow = build_white_bg_cover(
+            cutout_image=cutout_img,
+            canvas_size=1200,
+            padding_ratio=0.08,
+            add_contact_shadow=False,
         )
 
-        with Image.open(BytesIO(jpeg_bytes)) as cover:
-            self.assertEqual(cover.format, "JPEG")
-            self.assertEqual(cover.size, (1200, 1200))
-            self.assertEqual(cover.mode, "RGB")
+        with Image.open(BytesIO(jpeg_with_shadow)) as cover_shadow, Image.open(
+            BytesIO(jpeg_no_shadow)
+        ) as cover_flat:
+            self.assertEqual(cover_shadow.format, "JPEG")
+            self.assertEqual(cover_shadow.size, (1200, 1200))
+            self.assertEqual(cover_shadow.mode, "RGB")
 
+            # Verifica que os 4 cantos são branco puro (255, 255, 255) mesmo com sombra
             for corner in ((0, 0), (1199, 0), (0, 1199), (1199, 1199)):
-                self.assertEqual(cover.getpixel(corner), (255, 255, 255))
+                self.assertEqual(cover_shadow.getpixel(corner), (255, 255, 255))
+                self.assertEqual(cover_flat.getpixel(corner), (255, 255, 255))
 
-            center_pixel = cover.getpixel((600, 600))
-            self.assertNotEqual(center_pixel, (255, 255, 255))
+            # Verifica que o centro contém o produto recortado
+            self.assertNotEqual(cover_shadow.getpixel((600, 600)), (255, 255, 255))
 
-    def test_card_templates_render_highlights_and_specs_without_none_or_seller_sku(
+            # Verifica diferença de pixels na região da base do produto (y ~ 1106) entre com e sem sombra
+            base_shadow_px = cover_shadow.getpixel((600, 1108))
+            base_flat_px = cover_flat.getpixel((600, 1108))
+            self.assertEqual(base_flat_px, (255, 255, 255))
+            self.assertNotEqual(base_shadow_px, base_flat_px)
+
+    def test_card_templates_render_in_light_and_dark_themes_without_none_or_seller_sku(
         self,
     ) -> None:
-        """card_benefits.html e card_specs.html devem exibir dados reais, omitir None e bloquear SELLER_SKU."""
+        """Os 3 cards (benefits, specs, package) devem renderizar nos temas light e dark sem None ou SELLER_SKU."""
         cutout_img = Image.open(BytesIO(_make_fake_cutout_rgba_bytes())).convert("RGBA")
         cutout_png = save_cutout_png(cutout_img)
 
-        benefits_html = build_benefits_card_html(self.proposal, cutout_png)
-        self.assertIn("3 Lâminas em Aço Inox", benefits_html)
-        self.assertIn("Copo Compacto de 250ml", benefits_html)
-        self.assertIn("data:image/png;base64,", benefits_html)
-        self.assertNotIn("WD-PROC-250", benefits_html)
+        for theme in ("light", "dark"):
+            benefits_html = build_benefits_card_html(
+                self.proposal,
+                cutout_png,
+                card_theme=theme,
+            )
+            self.assertIn(f'class="theme-{theme}"', benefits_html)
+            self.assertIn("3 Lâminas em Aço Inox", benefits_html)
+            self.assertIn("Copo Compacto de 250ml", benefits_html)
+            self.assertIn("data:image/png;base64,", benefits_html)
+            self.assertNotIn("WD-PROC-250", benefits_html)
 
-        specs_html = build_specs_card_html(self.proposal, cutout_png)
-        self.assertIn("Genérica", specs_html)
-        self.assertIn("Aço Inox", specs_html)
-        self.assertIn("1 Mini Processador 250ml", specs_html)
-        self.assertNotIn("None", specs_html)
-        self.assertNotIn("Voltagem", specs_html)
-        self.assertNotIn("Dimensões", specs_html)
-        self.assertNotIn("SELLER_SKU", specs_html)
-        self.assertNotIn("WD-PROC-250", specs_html)
+            specs_html = build_specs_card_html(
+                self.proposal,
+                cutout_png,
+                card_theme=theme,
+            )
+            self.assertIn(f'class="theme-{theme}"', specs_html)
+            self.assertIn("Genérica", specs_html)
+            self.assertIn("Aço Inox", specs_html)
+            self.assertNotIn("None", specs_html)
+            self.assertNotIn("Voltagem", specs_html)
+            self.assertNotIn("Dimensões", specs_html)
+            self.assertNotIn("SELLER_SKU", specs_html)
+            self.assertNotIn("WD-PROC-250", specs_html)
+
+            package_html = build_package_card_html(
+                self.proposal,
+                cutout_png,
+                card_theme=theme,
+            )
+            self.assertIn(f'class="theme-{theme}"', package_html)
+            self.assertIn("1 Mini Processador 250ml", package_html)
+            self.assertIn("1 Cabo USB", package_html)
+            self.assertNotIn("None", package_html)
+            self.assertNotIn("SELLER_SKU", package_html)
+            self.assertNotIn("WD-PROC-250", package_html)
 
     @patch("apps.media_studio.services.card_studio.sync_playwright")
     @patch("apps.media_studio.services.cover_studio.rembg.remove")
-    def test_generate_images_for_proposal_creates_ready_assets_and_increments_media_quota(
+    def test_generate_images_for_proposal_creates_5_ready_assets_and_increments_media_quota(
         self,
         mock_rembg_remove: MagicMock,
         mock_sync_playwright: MagicMock,
     ) -> None:
-        """generate_images_for_proposal deve criar os MediaAssets READY, atualizar proposal e DailyQuotaLog."""
+        """generate_images_for_proposal deve criar os 5 MediaAssets READY (incluindo INFO_CARD_PACKAGE)."""
         mock_rembg_remove.return_value = _make_fake_cutout_rgba_bytes()
 
         mock_page = MagicMock()
@@ -197,9 +259,12 @@ class MediaStudioPhase4ATests(TestCase):
         assets = generate_images_for_proposal(
             proposal=self.proposal,
             use_sample_image=True,
+            card_theme="dark",
+            rembg_model="silueta",
+            add_contact_shadow=True,
         )
 
-        self.assertEqual(len(assets), 4)
+        self.assertEqual(len(assets), 5)
         asset_types = {a.asset_type for a in assets}
         self.assertEqual(
             asset_types,
@@ -208,17 +273,20 @@ class MediaStudioPhase4ATests(TestCase):
                 MediaAssetType.WHITE_BG_COVER,
                 MediaAssetType.INFO_CARD_BENEFITS,
                 MediaAssetType.INFO_CARD_SPECS,
+                MediaAssetType.INFO_CARD_PACKAGE,
             },
         )
         for asset in assets:
             self.assertEqual(asset.status, MediaAssetStatus.READY)
             self.assertGreater(asset.file_size_bytes, 0)
+            self.assertEqual(asset.metadata_json.get("card_theme"), "dark")
+            self.assertEqual(asset.metadata_json.get("rembg_model"), "silueta")
             if asset.asset_type != MediaAssetType.CUTOUT_PNG:
                 self.assertEqual((asset.width, asset.height), (1200, 1200))
 
         self.proposal.refresh_from_db()
         self.assertIn("assets", self.proposal.media_assets_json)
-        self.assertEqual(len(self.proposal.media_assets_json["assets"]), 4)
+        self.assertEqual(len(self.proposal.media_assets_json["assets"]), 5)
 
         quota = DailyQuotaLog.get_today()
         self.assertEqual(quota.media_jobs_run, 1)
@@ -302,7 +370,6 @@ class MediaStudioPhase4ATests(TestCase):
         mock_render_video: MagicMock,
     ) -> None:
         """generate_videos_for_proposal deve criar VIDEO_VERTICAL_9_16 e VIDEO_SQUARE_1_1 e atualizar cota."""
-        # Cria capa pronta prévia para servir de insumo aos vídeos
         cover_asset = MediaAsset.objects.create(
             proposal=self.proposal,
             asset_type=MediaAssetType.WHITE_BG_COVER,

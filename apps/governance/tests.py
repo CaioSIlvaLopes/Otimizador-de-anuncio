@@ -413,15 +413,22 @@ class GovernanceTests(TestCase):
                 "proposed_title": "Título Estúdio Web",
                 "proposed_description": "Descrição Estúdio Web",
                 "card_highlight": ["Benefício Web 1", "Benefício Web 2"],
+                "card_theme": "dark",
+                "rembg_model": "silueta",
+                "shadow_form_present": "1",
+                "add_contact_shadow": "1",
                 "source_image": photo,
             },
             follow=True,
         )
         self.assertEqual(res.status_code, 200)
-        self.assertContains(res, "Capa Fundo Branco 1200x1200 e Cards Informativos")
+        self.assertContains(res, "Capa Fundo Branco 1200x1200 e 3 Cards Informativos")
         mock_gen_images.assert_called_once()
         called_kwargs = mock_gen_images.call_args.kwargs
         self.assertIsNotNone(called_kwargs["source_image_path"])
+        self.assertEqual(called_kwargs["card_theme"], "dark")
+        self.assertEqual(called_kwargs["rembg_model"], "silueta")
+        self.assertTrue(called_kwargs["add_contact_shadow"])
 
     @override_settings(FERNET_KEY="Y2hhdmUtZmVybmV0LWRlLXRlc3RlLTMyLWJ5dGVzLXY=")
     def test_zero_admin_accounts_crud_breaker_reset_and_token_secrecy(self) -> None:

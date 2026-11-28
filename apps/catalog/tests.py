@@ -353,13 +353,23 @@ class CatalogWatcherAndSnapshotTests(TestCase):
         )
         card_benefits.file.save("benefits.png", ContentFile(b"fakepng"), save=True)
 
+        card_package = MediaAsset.objects.create(
+            proposal=proposal,
+            asset_type=MediaAssetType.INFO_CARD_PACKAGE,
+            status=MediaAssetStatus.READY,
+            width=1200,
+            height=1200,
+        )
+        card_package.file.save("package.png", ContentFile(b"fakepng"), save=True)
+
         sim = simulate_proposal_patch(proposal, include_media=True)
         ordered_pics = sim["media_plan"]["ordered_pictures"]
-        self.assertEqual(len(ordered_pics), 3)
+        self.assertEqual(len(ordered_pics), 4)
         self.assertEqual(ordered_pics[0]["asset_type"], MediaAssetType.WHITE_BG_COVER)
         self.assertEqual(ordered_pics[0]["position"], 1)
         self.assertEqual(ordered_pics[1]["asset_type"], MediaAssetType.INFO_CARD_BENEFITS)
         self.assertEqual(ordered_pics[2]["asset_type"], MediaAssetType.INFO_CARD_SPECS)
+        self.assertEqual(ordered_pics[3]["asset_type"], MediaAssetType.INFO_CARD_PACKAGE)
         self.assertIn("pictures", sim["payload"])
         self.assertNotIn("price", sim["payload"])
         self.assertNotIn("seller_custom_field", sim["payload"])

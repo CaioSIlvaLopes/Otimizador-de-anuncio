@@ -9,8 +9,16 @@ class MediaAssetType(models.TextChoices):
     CUTOUT_PNG = "CUTOUT_PNG", "Recorte Transparente PNG"
     INFO_CARD_BENEFITS = "INFO_CARD_BENEFITS", "Card Informativo — Benefícios"
     INFO_CARD_SPECS = "INFO_CARD_SPECS", "Card Informativo — Ficha Técnica"
+    INFO_CARD_PACKAGE = (
+        "INFO_CARD_PACKAGE",
+        "Card Informativo — Conteúdo da Embalagem",
+    )
     VIDEO_VERTICAL_9_16 = "VIDEO_VERTICAL_9_16", "Vídeo Vertical 9:16"
     VIDEO_SQUARE_1_1 = "VIDEO_SQUARE_1_1", "Vídeo Quadrado 1:1"
+
+
+# Alias de compatibilidade
+AssetType = MediaAssetType
 
 
 class MediaAssetStatus(models.TextChoices):

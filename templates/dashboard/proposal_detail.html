@@ -271,13 +271,13 @@
     </section>
   </div>
 
-  <!-- SEÇÃO ESTÚDIO DE MÍDIA INTERATIVO (UPLOAD DE FOTO + CAPA 1200x1200 + CARDS + VÍDEOS 9:16 e 1:1) -->
+  <!-- SEÇÃO ESTÚDIO DE MÍDIA INTERATIVO (UPLOAD DE FOTO + CAPA 1200x1200 + 3 CARDS + VÍDEOS 9:16 e 1:1) -->
   <section class="media-studio" aria-label="Estúdio de Mídia">
     <div class="media-studio__header">
       <div>
-        <h2 class="media-studio__title">Estúdio de Mídia Local — Capa Fundo Branco, Cards HTML &amp; Vídeos Curto (9:16 e 1:1)</h2>
+        <h2 class="media-studio__title">Estúdio de Mídia Local — Capa Fundo Branco, 3 Cards HTML &amp; Vídeos Curto (9:16 e 1:1)</h2>
         <div class="kpi-card__sub">
-          Envie uma foto real do seu computador (ou reutilize a foto vinculada) para gerar/regenerar a Capa 1200x1200, os 2 Cards e os Vídeos com os textos editados acima.
+          Ordem oficial de upload: 1º Capa Branca #FFFFFF &rarr; 2º Card Benefícios &rarr; 3º Card Ficha Técnica &rarr; 4º Card Conteúdo da Embalagem
         </div>
       </div>
     </div>
@@ -295,6 +295,47 @@
           class="form-control"
         >
       </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-card-theme">Tema dos 3 Cards Informativos</label>
+        <select id="id-card-theme" name="card_theme" class="filter-bar__select">
+          <option value="light" {% if proposal.media_assets_json.studio_options.card_theme != 'dark' %}selected{% endif %}>
+            Claro (recomendado para produtos escuros/coloridos)
+          </option>
+          <option value="dark" {% if proposal.media_assets_json.studio_options.card_theme == 'dark' %}selected{% endif %}>
+            Escuro (recomendado para produtos brancos/claros)
+          </option>
+        </select>
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-rembg-model">Modelo de Recorte (rembg ONNX)</label>
+        <select id="id-rembg-model" name="rembg_model" class="filter-bar__select">
+          <option value="u2netp" {% if proposal.media_assets_json.studio_options.rembg_model == 'u2netp' or not proposal.media_assets_json.studio_options.rembg_model %}selected{% endif %}>
+            u2netp (Rápido / Baixa RAM — 5 MB)
+          </option>
+          <option value="silueta" {% if proposal.media_assets_json.studio_options.rembg_model == 'silueta' %}selected{% endif %}>
+            silueta (Bordas Mais Limpas — 43 MB)
+          </option>
+          <option value="isnet-general-use" {% if proposal.media_assets_json.studio_options.rembg_model == 'isnet-general-use' %}selected{% endif %}>
+            isnet-general-use (Alta Precisão — 176 MB)
+          </option>
+        </select>
+      </div>
+
+      <div class="media-studio__upload-box">
+        <input type="hidden" name="shadow_form_present" value="1">
+        <label class="checkbox-row">
+          <input
+            type="checkbox"
+            name="add_contact_shadow"
+            value="1"
+            {% if proposal.media_assets_json.studio_options.add_contact_shadow != False %}checked{% endif %}
+          >
+          <span>Adicionar sombra de contato suave na capa branca</span>
+        </label>
+      </div>
+
       <div class="action-bar__group">
         <button
           type="submit"
@@ -303,7 +344,7 @@
           formaction="{% url 'dashboard:proposal_generate_images' proposal.pk %}"
           class="btn btn--primary"
           formnovalidate
-          data-loading-text="Gerando Capa e Cards (rembg + Playwright)..."
+          data-loading-text="Gerando Capa e 3 Cards (rembg + Playwright)..."
         >
           Gerar / Regenerar Capa e Cards (1200x1200)
         </button>
@@ -324,6 +365,12 @@
     {% if studio_image_assets %}
     <div class="diff-field__header">
       <span class="diff-field__label">Galeria de Imagens Prontas ({{ studio_image_assets|length }})</span>
+      {% if proposal.media_assets_json.studio_options %}
+      <span class="badge badge--blue">
+        Tema: {{ proposal.media_assets_json.studio_options.card_theme|default:"light" }} |
+        Modelo: {{ proposal.media_assets_json.studio_options.rembg_model|default:"u2netp" }}
+      </span>
+      {% endif %}
     </div>
     <div class="media-studio__gallery">
       {% for img_asset in studio_image_assets %}
@@ -337,6 +384,12 @@
           <strong>{{ img_asset.get_asset_type_display }}</strong>
           <span class="badge badge--blue">{{ img_asset.width }}x{{ img_asset.height }}</span>
         </div>
+        {% if img_asset.metadata_json.card_theme or img_asset.metadata_json.rembg_model %}
+        <div class="kpi-card__sub">
+          Tema: {{ img_asset.metadata_json.card_theme|default:"-" }} |
+          Recorte: {{ img_asset.metadata_json.rembg_model|default:"-" }}
+        </div>
+        {% endif %}
         <div class="media-studio__actions">
           <a href="{{ img_asset.file.url }}" target="_blank" class="btn btn--outline-blue">
             Abrir em Nova Aba

@@ -18,13 +18,16 @@ from apps.media_studio.models import (
 )
 from apps.media_studio.services.card_studio import (
     build_benefits_card_html,
+    build_package_card_html,
     build_specs_card_html,
     render_html_to_image,
+    resolve_card_theme,
 )
 from apps.media_studio.services.cover_studio import (
     build_synthetic_sample_image,
     build_white_bg_cover,
     extract_product_cutout,
+    resolve_rembg_model_name,
     save_cutout_png,
 )
 from apps.media_studio.services.video_studio import (
@@ -86,29 +89,38 @@ def _resolve_source_image_bytes(
     )
 
 
-def _sync_proposal_media_assets_json(proposal: OptimizationProposal) -> None:
+def _sync_proposal_media_assets_json(
+    proposal: OptimizationProposal,
+    extra_options: dict[str, Any] | None = None,
+) -> None:
     """Sincroniza proposal.media_assets_json com todos os MediaAssets READY vinculados à proposta."""
     all_assets = list(
         proposal.media_assets.filter(status=MediaAssetStatus.READY).order_by("id")
     )
-    proposal.media_assets_json = {
-        "assets": [
-            {
-                "id": a.pk,
-                "asset_type": a.asset_type,
-                "label": a.get_asset_type_display(),
-                "status": a.status,
-                "url": a.file.url if a.file else "",
-                "path": a.file.name if a.file else "",
-                "width": a.width,
-                "height": a.height,
-                "file_size_bytes": a.file_size_bytes,
-                "external_media_id": a.external_media_id,
-                "metadata": a.metadata_json or {},
-            }
-            for a in all_assets
-        ]
-    }
+    current_json = (
+        dict(proposal.media_assets_json)
+        if isinstance(proposal.media_assets_json, dict)
+        else {}
+    )
+    if extra_options:
+        current_json["studio_options"] = extra_options
+    current_json["assets"] = [
+        {
+            "id": a.pk,
+            "asset_type": a.asset_type,
+            "label": a.get_asset_type_display(),
+            "status": a.status,
+            "url": a.file.url if a.file else "",
+            "path": a.file.name if a.file else "",
+            "width": a.width,
+            "height": a.height,
+            "file_size_bytes": a.file_size_bytes,
+            "external_media_id": a.external_media_id,
+            "metadata": a.metadata_json or {},
+        }
+        for a in all_assets
+    ]
+    proposal.media_assets_json = current_json
     proposal.save(update_fields=["media_assets_json", "updated_at"])
 
 
@@ -147,18 +159,33 @@ def generate_images_for_proposal(
     proposal: OptimizationProposal,
     source_image_path: str | None = None,
     use_sample_image: bool = False,
+    card_theme: str = "light",
+    rembg_model: str | None = None,
+    add_contact_shadow: bool = True,
 ) -> list[MediaAsset]:
-    """Gera CUTOUT_PNG, WHITE_BG_COVER (1200x1200), INFO_CARD_BENEFITS e INFO_CARD_SPECS."""
+    """Gera CUTOUT_PNG, WHITE_BG_COVER, INFO_CARD_BENEFITS, INFO_CARD_SPECS e INFO_CARD_PACKAGE."""
     source_bytes = _resolve_source_image_bytes(
         proposal=proposal,
         source_image_path=source_image_path,
         use_sample_image=use_sample_image,
     )
 
+    resolved_theme = resolve_card_theme(card_theme)
+    resolved_model = resolve_rembg_model_name(rembg_model)
+    shadow_enabled = bool(add_contact_shadow)
     ext_id = proposal.listing.external_id.lower()
 
-    # 1. Remoção de fundo única (rembg) + PNG transparente reutilizável
-    cutout_image = extract_product_cutout(source_bytes)
+    common_meta = {
+        "card_theme": resolved_theme,
+        "rembg_model": resolved_model,
+        "add_contact_shadow": shadow_enabled,
+    }
+
+    # 1. Remoção de fundo única (rembg no modelo escolhido) + refine_cutout_edges
+    cutout_image = extract_product_cutout(
+        source_bytes,
+        model_name=resolved_model,
+    )
     cutout_png_bytes = save_cutout_png(cutout_image)
 
     cutout_asset = _persist_media_asset(
@@ -166,27 +193,34 @@ def generate_images_for_proposal(
         asset_type=MediaAssetType.CUTOUT_PNG,
         file_name=f"{ext_id}_cutout_p{proposal.pk}.png",
         file_bytes=cutout_png_bytes,
-        metadata={"engine": "rembg+pillow"},
+        metadata={**common_meta, "engine": "rembg+pillow"},
     )
 
-    # 2. Capa Fundo Branco Puro #FFFFFF 1200x1200 (padrão Mercado Livre)
+    # 2. Capa Fundo Branco Puro #FFFFFF 1200x1200 (com sombra de contato suave opcional)
     cover_jpeg_bytes = build_white_bg_cover(
         cutout_image=cutout_image,
         canvas_size=1200,
         padding_ratio=0.08,
+        add_contact_shadow=shadow_enabled,
     )
     cover_asset = _persist_media_asset(
         proposal=proposal,
         asset_type=MediaAssetType.WHITE_BG_COVER,
         file_name=f"{ext_id}_cover_1200x1200_p{proposal.pk}.jpg",
         file_bytes=cover_jpeg_bytes,
-        metadata={"engine": "pillow", "canvas": "1200x1200", "background": "#FFFFFF"},
+        metadata={
+            **common_meta,
+            "engine": "pillow",
+            "canvas": "1200x1200",
+            "background": "#FFFFFF",
+        },
     )
 
     # 3. Card Informativo 1 — Benefícios (HTML/CSS -> Playwright 1200x1200)
     benefits_html = build_benefits_card_html(
         proposal=proposal,
         cutout_png_bytes=cutout_png_bytes,
+        card_theme=resolved_theme,
     )
     benefits_png_bytes = render_html_to_image(
         html_content=benefits_html,
@@ -196,15 +230,20 @@ def generate_images_for_proposal(
     benefits_asset = _persist_media_asset(
         proposal=proposal,
         asset_type=MediaAssetType.INFO_CARD_BENEFITS,
-        file_name=f"{ext_id}_card_benefits_1200x1200_p{proposal.pk}.png",
+        file_name=f"{ext_id}_card_benefits_{resolved_theme}_1200x1200_p{proposal.pk}.png",
         file_bytes=benefits_png_bytes,
-        metadata={"engine": "playwright_chromium", "template": "card_benefits.html"},
+        metadata={
+            **common_meta,
+            "engine": "playwright_chromium",
+            "template": "card_benefits.html",
+        },
     )
 
-    # 4. Card Informativo 2 — Ficha Técnica & Embalagem (HTML/CSS -> Playwright 1200x1200)
+    # 4. Card Informativo 2 — Ficha Técnica (HTML/CSS -> Playwright 1200x1200)
     specs_html = build_specs_card_html(
         proposal=proposal,
         cutout_png_bytes=cutout_png_bytes,
+        card_theme=resolved_theme,
     )
     specs_png_bytes = render_html_to_image(
         html_content=specs_html,
@@ -214,13 +253,46 @@ def generate_images_for_proposal(
     specs_asset = _persist_media_asset(
         proposal=proposal,
         asset_type=MediaAssetType.INFO_CARD_SPECS,
-        file_name=f"{ext_id}_card_specs_1200x1200_p{proposal.pk}.png",
+        file_name=f"{ext_id}_card_specs_{resolved_theme}_1200x1200_p{proposal.pk}.png",
         file_bytes=specs_png_bytes,
-        metadata={"engine": "playwright_chromium", "template": "card_specs.html"},
+        metadata={
+            **common_meta,
+            "engine": "playwright_chromium",
+            "template": "card_specs.html",
+        },
     )
 
-    assets = [cutout_asset, cover_asset, benefits_asset, specs_asset]
-    _sync_proposal_media_assets_json(proposal)
+    # 5. Card Informativo 3 — Conteúdo da Embalagem & Uso Prático (HTML/CSS -> Playwright 1200x1200)
+    package_html = build_package_card_html(
+        proposal=proposal,
+        cutout_png_bytes=cutout_png_bytes,
+        card_theme=resolved_theme,
+    )
+    package_png_bytes = render_html_to_image(
+        html_content=package_html,
+        width=1200,
+        height=1200,
+    )
+    package_asset = _persist_media_asset(
+        proposal=proposal,
+        asset_type=MediaAssetType.INFO_CARD_PACKAGE,
+        file_name=f"{ext_id}_card_package_{resolved_theme}_1200x1200_p{proposal.pk}.png",
+        file_bytes=package_png_bytes,
+        metadata={
+            **common_meta,
+            "engine": "playwright_chromium",
+            "template": "card_package.html",
+        },
+    )
+
+    assets = [
+        cutout_asset,
+        cover_asset,
+        benefits_asset,
+        specs_asset,
+        package_asset,
+    ]
+    _sync_proposal_media_assets_json(proposal, extra_options=common_meta)
     DailyQuotaLog.get_today().record_media_job(count=1)
 
     return assets
@@ -230,11 +302,12 @@ def generate_videos_for_proposal(
     proposal: OptimizationProposal,
     formats: tuple[str, ...] = ("9:16", "1:1"),
 ) -> list[MediaAsset]:
-    """Gera vídeos MP4 (9:16 e 1:1) a partir das imagens prontas + roteiro TTS e legendas."""
+    """Gera vídeos MP4 (9:16 e 1:1) a partir das imagens prontas (Capa + 3 Cards) + roteiro TTS."""
     ordered_types = [
         MediaAssetType.WHITE_BG_COVER,
         MediaAssetType.INFO_CARD_BENEFITS,
         MediaAssetType.INFO_CARD_SPECS,
+        MediaAssetType.INFO_CARD_PACKAGE,
     ]
     ready_images_map: dict[str, MediaAsset] = {
         a.asset_type: a

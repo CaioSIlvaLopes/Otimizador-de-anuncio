@@ -577,15 +577,33 @@ def proposal_generate_images(request: HttpRequest, proposal_id: int) -> HttpResp
         if Path(candidate_path).exists():
             source_image_path = candidate_path
 
+    card_theme = request.POST.get("card_theme", "light").strip() or "light"
+    rembg_model = request.POST.get("rembg_model", "").strip() or None
+    if "shadow_form_present" in request.POST:
+        add_contact_shadow = request.POST.get("add_contact_shadow") in (
+            "on",
+            "true",
+            "1",
+        )
+    else:
+        add_contact_shadow = request.POST.get("add_contact_shadow", "1") in (
+            "on",
+            "true",
+            "1",
+        )
+
     try:
         assets = generate_images_for_proposal(
             proposal=proposal,
             source_image_path=source_image_path,
             use_sample_image=True,
+            card_theme=card_theme,
+            rembg_model=rembg_model,
+            add_contact_shadow=add_contact_shadow,
         )
         messages.success(
             request,
-            f"Capa Fundo Branco 1200x1200 e Cards Informativos ({len(assets)} ativos) gerados com sucesso!",
+            f"Capa Fundo Branco 1200x1200 e 3 Cards Informativos ({len(assets)} ativos, tema '{card_theme}') gerados com sucesso!",
         )
     except Exception as exc:
         messages.error(
@@ -808,6 +826,7 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
         MediaAssetType.WHITE_BG_COVER,
         MediaAssetType.INFO_CARD_BENEFITS,
         MediaAssetType.INFO_CARD_SPECS,
+        MediaAssetType.INFO_CARD_PACKAGE,
         MediaAssetType.CUTOUT_PNG,
     }
     video_types = {

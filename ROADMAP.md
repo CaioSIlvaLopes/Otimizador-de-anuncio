@@ -1,8 +1,8 @@
 # ROADMAP.md — Motor de Otimização de Anúncios (Watcher + Patch)
 
 ## Status Geral do Projeto
-- **Progresso atual:** **19 de 28 itens concluídos (~68%)**
-- **Suíte de testes atual:** **58 testes automatizados passando (`python manage.py test`)**
+- **Progresso atual:** **20 de 28 itens concluídos (~71%)**
+- **Suíte de testes atual:** **59 testes automatizados passando (`python manage.py test`)**
 - **Trava de segurança ativa:** **`MARKETPLACE_WRITE_ENABLED=False`** (modo somente leitura até a validação da Fase 3 no Mercado Livre real)
 - **Bloqueio externo em aberto:** **Item 3** (aguardando aprovação da OpenPlatform no Mercado Livre Developers para liberar OAuth2 na conta PJ e concluir o **Item 14**)
 
@@ -39,10 +39,10 @@
 - [x] **18.** Construir pipeline de vídeo curto com `FFmpeg` (`imageio-ffmpeg`), TTS PT-BR (`edge-tts`) e legendas em 9:16 (ML Clips/TikTok, `1080x1920`) e 1:1 (Shopee, `1080x1080`)
 - [x] **19.** Conectar upload de imagens (`upload_picture` + `media_plan`) no `MercadoLivreAdapter` e preview completo com player HTML5 `<video controls>` no painel
 
-### Melhorias & Usabilidade — Antes da Produção (2/5)
+### Melhorias & Usabilidade — Antes da Produção (3/5)
 - [x] **24.** Painel Operacional Zero-Terminal: login próprio Dark Mode (`/dashboard/login/`), sidebar responsiva global, tela de Catálogo & Laboratório de Produtos com upload de foto real (`/dashboard/catalog/` e `/dashboard/catalog/new/`), edição de `card_highlights`/`video_script` e disparo de IA/capa/cards/vídeos direto no navegador
 - [x] **25.** Painel de Gestão Zero-Admin: telas dedicadas no `/dashboard/` para Contas & Conexões (OAuth, teto diário, circuit-breaker e Watcher manual), Prompts & Blocklist (versionamento e termos proibidos) e Cotas & Saúde do Sistema (histórico de tokens, patches e jobs de mídia sem abrir `/admin/`)
-- [ ] **26.** Evolução Visual da Capa e Cards (`rembg` + `Playwright`): testar modelos de recorte com bordas mais limpas, adicionar sombra suave de contato no produto, criar novos layouts de cards (embalagem/uso) e opção de tema claro/escuro por produto
+- [x] **26.** Evolução Visual da Capa e Cards (`rembg` + `Playwright`): testar modelos de recorte com bordas mais limpas, adicionar sombra suave de contato no produto, criar novos layouts de cards (embalagem/uso) e opção de tema claro/escuro por produto
 - [ ] **27.** Acabamento dos Vídeos (`FFmpeg` + `edge-tts`): efeito de zoom suave (Ken Burns), transições sem corte seco, legendas `.ass` estilizadas para mobile, controle de voz/velocidade do TTS e opção de trilha sonora de fundo em volume baixo
 - [ ] **28.** Calibragem dos Sub-Agentes de IA com produtos reais das lojas: refinar prompts para eliminar frases genéricas com "cara de IA", melhorar títulos SEO para busca real no Mercado Livre e aumentar precisão da ficha técnica
 

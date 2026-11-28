@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <title>Card Informativo — Conteúdo da Embalagem &amp; Uso Prático</title>
+  <style>
+    /* Paleta Estrita: Azul #3b82f6 e Laranja #f97316 (Zero roxo ou verde em ambos os temas) */
+    :root,
+    body.theme-light {
+      --bg-canvas: #f8fafc;
+      --bg-panel: #ffffff;
+      --bg-showcase: #ffffff;
+      --border-color: #e2e8f0;
+      --text-main: #0f172a;
+      --text-sub: #334155;
+      --accent-blue: #3b82f6;
+      --accent-orange: #f97316;
+      --panel-shadow: 0 10px 25px rgba(15, 23, 42, 0.06);
+    }
+
+    body.theme-dark {
+      --bg-canvas: #0b0f19;
+      --bg-panel: #182030;
+      --bg-showcase: #ffffff;
+      --border-color: #263248;
+      --text-main: #ffffff;
+      --text-sub: #cbd5e1;
+      --accent-blue: #3b82f6;
+      --accent-orange: #f97316;
+      --panel-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      width: 1200px;
+      height: 1200px;
+      overflow: hidden;
+      background-color: var(--bg-canvas);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 54px;
+    }
+
+    .card-header {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      border-bottom: 3px solid var(--border-color);
+      padding-bottom: 26px;
+    }
+
+    .card-header__tag {
+      display: inline-block;
+      align-self: flex-start;
+      background-color: var(--accent-orange);
+      color: #ffffff;
+      font-size: 20px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 8px 22px;
+      border-radius: 999px;
+    }
+
+    .card-header__title {
+      font-size: 40px;
+      font-weight: 800;
+      line-height: 1.2;
+      color: var(--text-main);
+    }
+
+    .card-body {
+      display: grid;
+      grid-template-columns: 1fr 440px;
+      gap: 40px;
+      align-items: stretch;
+      flex: 1;
+      margin: 28px 0;
+    }
+
+    .content-column {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      justify-content: center;
+    }
+
+    .box-card {
+      background-color: var(--bg-panel);
+      border: 2px solid var(--border-color);
+      border-left: 10px solid var(--accent-orange);
+      border-radius: 22px;
+      box-shadow: var(--panel-shadow);
+      padding: 28px;
+    }
+
+    .box-card--usage {
+      border-left-color: var(--accent-blue);
+    }
+
+    .box-card__heading {
+      font-size: 23px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--accent-orange);
+      margin-bottom: 18px;
+    }
+
+    .box-card__heading--blue {
+      color: var(--accent-blue);
+    }
+
+    .checklist {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .checklist__item {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .checklist__badge {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background-color: var(--accent-orange);
+      color: #ffffff;
+      font-size: 18px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .checklist__badge--blue {
+      background-color: var(--accent-blue);
+    }
+
+    .product-showcase {
+      background-color: var(--bg-showcase);
+      border: 4px solid var(--accent-orange);
+      border-radius: 28px;
+      box-shadow: var(--panel-shadow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 34px;
+    }
+
+    .product-showcase__img {
+      max-width: 100%;
+      max-height: 680px;
+      object-fit: contain;
+      filter: drop-shadow(0 18px 24px rgba(15, 23, 42, 0.22));
+    }
+
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 3px solid var(--border-color);
+      padding-top: 22px;
+      color: var(--text-sub);
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .card-footer__accent {
+      color: var(--accent-blue);
+      font-weight: 800;
+    }
+  </style>
+</head>
+<body class="theme-{{ card_theme|default:'light' }}">
+  <header class="card-header">
+    <span class="card-header__tag">O Que Vem na Embalagem &amp; Uso</span>
+    <h1 class="card-header__title">{{ product_title }}</h1>
+  </header>
+
+  <main class="card-body">
+    <div class="content-column">
+      <div class="box-card">
+        <div class="box-card__heading">Itens Inclusos na Embalagem</div>
+        <ul class="checklist">
+          {% for pkg_item in included_items %}
+          <li class="checklist__item">
+            <span class="checklist__badge">0{{ forloop.counter }}</span>
+            <span>{{ pkg_item }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      {% if usage_items %}
+      <div class="box-card box-card--usage">
+        <div class="box-card__heading box-card__heading--blue">Destaques &amp; Indicação de Uso</div>
+        <ul class="checklist">
+          {% for u_item in usage_items %}
+          <li class="checklist__item">
+            <span class="checklist__badge checklist__badge--blue">+</span>
+            <span>{{ u_item }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="product-showcase">
+      <img src="{{ cutout_data_uri }}" alt="{{ product_title }}" class="product-showcase__img">
+    </div>
+  </main>
+
+  <footer class="card-footer">
+    <span>Conteúdo Verificado da Embalagem</span>
+    <span class="card-footer__accent">{{ product_type }}</span>
+  </footer>
+</body>
+</html>
