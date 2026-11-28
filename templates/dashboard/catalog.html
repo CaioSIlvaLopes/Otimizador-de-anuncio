@@ -1,0 +1,144 @@
+{% extends "dashboard/base.html" %}
+
+{% block title %}Catálogo &amp; Laboratório de Produtos — Catalog Engine{% endblock %}
+
+{% block content %}
+<section class="proposal-header">
+  <div class="proposal-header__top">
+    <div>
+      <h1 style="margin: 0; font-size: 1.35rem;">Catálogo &amp; Laboratório de Produtos</h1>
+      <div class="kpi-card__sub">
+        Gerencie todos os anúncios monitorados, cadastre produtos de teste com foto real e dispare os 4 sub-agentes de IA em 1 clique.
+      </div>
+    </div>
+    <div>
+      <a href="{% url 'dashboard:catalog_new' %}" class="btn btn--primary">
+        + Novo Produto / Anúncio de Teste
+      </a>
+    </div>
+  </div>
+</section>
+
+<section class="filter-bar" aria-label="Busca e Filtros de Catálogo">
+  <form method="get" class="filter-bar__form">
+    <div class="filter-bar__group">
+      <label class="filter-bar__label" for="id-catalog-q">Buscar (Título, ID Externo ou SKU WeDrop)</label>
+      <input
+        type="text"
+        id="id-catalog-q"
+        name="q"
+        value="{{ search_query }}"
+        placeholder="Ex: MLB9000000001, WD-PROC-250 ou Marmiteira..."
+        class="form-control"
+      >
+    </div>
+
+    <div class="filter-bar__group">
+      <label class="filter-bar__label" for="id-catalog-account">Conta / Loja</label>
+      <select id="id-catalog-account" name="account" class="filter-bar__select">
+        <option value="">Todas as lojas</option>
+        {% for acc in accounts %}
+        <option value="{{ acc.pk }}" {% if selected_account == acc.pk|stringformat:"s" %}selected{% endif %}>
+          {{ acc.name }} ({{ acc.get_channel_display }})
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="filter-bar__group">
+      <label class="filter-bar__label" for="id-catalog-status">Status no Motor</label>
+      <select id="id-catalog-status" name="status" class="filter-bar__select">
+        <option value="">Todos os status</option>
+        {% for code, label in status_choices %}
+        <option value="{{ code }}" {% if selected_status == code %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div>
+      <button type="submit" class="btn btn--primary">Buscar</button>
+      <a href="{% url 'dashboard:catalog_list' %}" class="btn btn--outline-blue">Limpar</a>
+    </div>
+  </form>
+</section>
+
+<section class="queue-panel">
+  <table class="queue-table">
+    <thead>
+      <tr>
+        <th class="queue-table__th">Foto</th>
+        <th class="queue-table__th">ID Externo / Loja</th>
+        <th class="queue-table__th">SKU WeDrop (Protegido)</th>
+        <th class="queue-table__th">Título Original</th>
+        <th class="queue-table__th">Vendas</th>
+        <th class="queue-table__th">Status / Score IA</th>
+        <th class="queue-table__th">Ações Operacionais</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in listing_rows %}
+      <tr class="queue-table__row">
+        <td class="queue-table__td">
+          {% if row.thumb_url %}
+          <img src="{{ row.thumb_url }}" alt="Miniatura" class="catalog-thumb">
+          {% else %}
+          <div class="catalog-thumb catalog-thumb--empty">Sem Foto</div>
+          {% endif %}
+        </td>
+        <td class="queue-table__td">
+          <strong>{{ row.listing.external_id }}</strong>
+          <div class="queue-table__title-orig">{{ row.listing.account.name }}</div>
+        </td>
+        <td class="queue-table__td">
+          <span class="badge badge--blue">{{ row.listing.sku_readonly|default:"Sem SKU" }}</span>
+        </td>
+        <td class="queue-table__td">
+          <div class="queue-table__title-prop">{{ row.listing.original_title }}</div>
+          <div class="queue-table__title-orig">Categoria: {{ row.listing.category_id|default:"N/A" }}</div>
+        </td>
+        <td class="queue-table__td">
+          {% if row.listing.sold_quantity > 0 %}
+          <span class="badge badge--orange">{{ row.listing.sold_quantity }} vendas (Título Travado)</span>
+          {% else %}
+          <span class="badge badge--blue">0 vendas (Editável)</span>
+          {% endif %}
+        </td>
+        <td class="queue-table__td">
+          <span class="badge {% if row.listing.status == 'FAILED' %}badge--orange{% else %}badge--blue{% endif %}">
+            {{ row.listing.get_status_display }}
+          </span>
+          {% if row.listing.confidence_score is not None %}
+          <div class="kpi-card__sub">Auditor: {{ row.listing.confidence_score }}/100</div>
+          {% endif %}
+        </td>
+        <td class="queue-table__td">
+          <div class="action-bar__group">
+            <form method="post" action="{% url 'dashboard:catalog_optimize' row.listing.pk %}" style="display: inline;">
+              {% csrf_token %}
+              <button
+                type="submit"
+                class="btn btn--primary"
+                data-loading-text="Rodando 4 Sub-Agentes..."
+              >
+                Otimizar com IA
+              </button>
+            </form>
+            {% if row.latest_proposal %}
+            <a href="{% url 'dashboard:proposal_detail' row.latest_proposal.pk %}" class="btn btn--outline-blue">
+              Abrir Proposta (#{{ row.latest_proposal.pk }})
+            </a>
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td class="queue-table__td" colspan="7">
+          Nenhum anúncio encontrado. Clique em <strong>+ Novo Produto / Anúncio de Teste</strong> para cadastrar um produto direto no navegador.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

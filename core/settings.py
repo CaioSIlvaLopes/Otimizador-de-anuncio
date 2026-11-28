@@ -177,11 +177,19 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+LOGIN_URL = "/dashboard/login/"
+LOGIN_REDIRECT_URL = "/dashboard/"
+LOGOUT_REDIRECT_URL = "/dashboard/login/"
+
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
 # Modelo leve de remoção de fundo para CPU/VPS (u2netp = 4.7MB, baixo consumo de RAM)
 REMBG_MODEL_NAME = os.getenv("REMBG_MODEL_NAME", "u2netp")
+
+# Configurações de Vídeo e Narração TTS (Fase 4B)
+FFMPEG_BIN = os.getenv("FFMPEG_BIN", "")
+TTS_VOICE = os.getenv("TTS_VOICE", "pt-BR-FranciscaNeural")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

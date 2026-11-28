@@ -4,7 +4,10 @@ from typing import Any
 from celery import shared_task
 
 from apps.catalog.models import OptimizationProposal
-from apps.media_studio.services.pipeline import generate_images_for_proposal
+from apps.media_studio.services.pipeline import (
+    generate_images_for_proposal,
+    generate_videos_for_proposal,
+)
 
 
 @shared_task(
@@ -47,6 +50,48 @@ def generate_proposal_images_task(
                     "height": a.height,
                 }
                 for a in assets
+            ],
+        }
+    except Exception as exc:
+        return {
+            "status": "failed",
+            "proposal_id": proposal.pk,
+            "error": str(exc),
+        }
+
+
+@shared_task(
+    name="apps.media_studio.tasks.generate_proposal_videos_task",
+    queue="queue_media",
+)
+def generate_proposal_videos_task(proposal_id: int) -> dict[str, Any]:
+    """Executa a geração local dos vídeos MP4 (9:16 e 1:1) com FFmpeg + TTS na fila queue_media."""
+    try:
+        proposal = OptimizationProposal.objects.select_related(
+            "listing",
+            "baseline_snapshot",
+        ).get(pk=proposal_id)
+    except OptimizationProposal.DoesNotExist:
+        return {
+            "status": "error",
+            "proposal_id": proposal_id,
+            "error": f"OptimizationProposal ID={proposal_id} não encontrada.",
+        }
+
+    try:
+        videos = generate_videos_for_proposal(proposal=proposal)
+        return {
+            "status": "ok",
+            "proposal_id": proposal.pk,
+            "videos_generated": [
+                {
+                    "id": v.pk,
+                    "asset_type": v.asset_type,
+                    "file": v.file.name if v.file else "",
+                    "width": v.width,
+                    "height": v.height,
+                }
+                for v in videos
             ],
         }
     except Exception as exc:

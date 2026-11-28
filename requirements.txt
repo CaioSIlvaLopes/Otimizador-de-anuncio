@@ -12,3 +12,5 @@ Pillow
 rembg
 onnxruntime
 playwright
+edge-tts
+imageio-ffmpeg

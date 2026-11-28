@@ -1,0 +1,73 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login — Catalog Engine (Watcher + Patch)</title>
+  <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}">
+</head>
+<body class="dashboard-page">
+  <div class="auth-wrapper">
+    <section class="auth-card" aria-label="Acesso ao Painel Operacional">
+      <div class="auth-card__header">
+        <span class="badge badge--blue">Watcher + Patch</span>
+        <h1 class="auth-card__title">Catalog Engine</h1>
+        <p class="auth-card__subtitle">
+          Painel Operacional Zero-Terminal — Entre com sua conta de operador (staff)
+        </p>
+      </div>
+
+      {% if error_message %}
+      <div class="flash-list__item flash-list__item--warning" style="margin-bottom: 1rem;">
+        {{ error_message }}
+      </div>
+      {% endif %}
+
+      <form method="post" action="{% url 'dashboard:login' %}" class="auth-card__form">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+
+        <div class="diff-field">
+          <div class="diff-field__header">
+            <label class="diff-field__label" for="id-username">Usuário</label>
+          </div>
+          <input
+            type="text"
+            id="id-username"
+            name="username"
+            class="form-control"
+            placeholder="Ex: admin"
+            required
+            autofocus
+          >
+        </div>
+
+        <div class="diff-field">
+          <div class="diff-field__header">
+            <label class="diff-field__label" for="id-password">Senha</label>
+          </div>
+          <input
+            type="password"
+            id="id-password"
+            name="password"
+            class="form-control"
+            placeholder="••••••••"
+            required
+          >
+        </div>
+
+        <button
+          type="submit"
+          class="btn btn--primary"
+          style="width: 100%; margin-top: 0.5rem;"
+          data-loading-text="Autenticando..."
+        >
+          Entrar no Painel
+        </button>
+      </form>
+    </section>
+  </div>
+  <script src="{% static 'dashboard/js/dashboard.js' %}"></script>
+</body>
+</html>

@@ -1,4 +1,6 @@
-"""Adaptador de integração com o Mercado Livre (Leitura + Patch de Conteúdo Blindado)."""
+"""Adaptador de integração com o Mercado Livre (Leitura + Upload de Imagens + Patch de Conteúdo Blindado)."""
+import mimetypes
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -187,11 +189,63 @@ class MercadoLivreAdapter(MarketplaceAdapter):
         data = self._request_get(f"/categories/{category_id}/attributes")
         return list(data) if isinstance(data, list) else []
 
-    def upload_media(self, file_path: str) -> str:
-        """Bloqueia escrita se MARKETPLACE_WRITE_ENABLED=False; Fase 4 implementará upload de mídia."""
+    def upload_picture(self, file_path: str) -> dict:
+        """Envia imagem via POST /pictures/items/upload (multipart/form-data) e retorna {'id': ..., 'url': ...}."""
+        # 1. Trava global de escrita
         self._check_write_enabled()
+        # 2. Circuit-breaker
         self._check_circuit_breaker()
-        raise NotImplementedError("Upload de mídia será implementado na Fase 4")
+
+        path_obj = Path(file_path)
+        if not path_obj.exists() or not path_obj.is_file():
+            raise FileNotFoundError(
+                f"Arquivo de imagem não encontrado para upload: {file_path}"
+            )
+
+        mime_type, _ = mimetypes.guess_type(path_obj.name)
+        if not mime_type:
+            mime_type = "image/jpeg"
+
+        headers = self._get_auth_headers()
+        upload_path = "/pictures/items/upload"
+
+        try:
+            with httpx.Client(
+                base_url=self.BASE_URL,
+                timeout=self.timeout,
+                headers=headers,
+            ) as client:
+                with path_obj.open("rb") as fp:
+                    response = client.post(
+                        upload_path,
+                        files={"file": (path_obj.name, fp, mime_type)},
+                    )
+        except httpx.RequestError as exc:
+            self.account.record_api_error()
+            raise MarketplaceAPIError(
+                f"Falha de rede no upload de imagem POST {upload_path}: {exc}"
+            ) from exc
+
+        data = self._handle_response(response, "POST", upload_path)
+        if not isinstance(data, dict):
+            data = {}
+
+        pic_id = str(data.get("id") or "")
+        pic_url = str(data.get("secure_url") or data.get("url") or "")
+        if not pic_url and isinstance(data.get("variations"), list) and data["variations"]:
+            first_var = data["variations"][0]
+            if isinstance(first_var, dict):
+                pic_url = str(first_var.get("secure_url") or first_var.get("url") or "")
+
+        return {
+            "id": pic_id,
+            "url": pic_url,
+        }
+
+    def upload_media(self, file_path: str) -> str:
+        """Atalho da interface base que delega para upload_picture e retorna o ID da imagem."""
+        result = self.upload_picture(file_path)
+        return str(result.get("id") or "")
 
     def patch_content(self, external_id: str, payload: dict) -> dict:
         """Atualiza campos de conteúdo do anúncio no Mercado Livre usando whitelist estrita."""
@@ -205,7 +259,7 @@ class MercadoLivreAdapter(MarketplaceAdapter):
         item_fields: dict[str, Any] = {}
         for field in ("title", "attributes", "pictures", "video"):
             if field in sanitized and sanitized[field] is not None:
-                if field == "attributes" and not sanitized[field]:
+                if field in ("attributes", "pictures") and not sanitized[field]:
                     continue
                 item_fields[field] = sanitized[field]
 

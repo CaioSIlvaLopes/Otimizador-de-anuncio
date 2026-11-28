@@ -23,9 +23,29 @@ def download_listing_images(
     raw_item_json: dict[str, Any],
     max_images: int = 3,
 ) -> list[tuple[bytes, str]]:
-    """Baixa até max_images fotos do anúncio com timeout de 10s, ignorando falhas sem travar o pipeline."""
+    """Carrega foto local vinculada ao snapshot ou baixa até max_images fotos via httpx (timeout 10s)."""
     if not isinstance(raw_item_json, dict) or max_images <= 0:
         return []
+
+    downloaded: list[tuple[bytes, str]] = []
+
+    # 1. Prioriza foto local enviada pelo usuário no Painel Zero-Terminal
+    local_path_str = raw_item_json.get("local_source_image_path")
+    if local_path_str and isinstance(local_path_str, str):
+        import mimetypes
+        from pathlib import Path
+
+        local_path = Path(local_path_str)
+        if local_path.exists() and local_path.is_file():
+            try:
+                mime, _ = mimetypes.guess_type(local_path.name)
+                if not mime or not mime.startswith("image/"):
+                    mime = "image/jpeg"
+                downloaded.append((local_path.read_bytes(), mime))
+                if len(downloaded) >= max_images:
+                    return downloaded
+            except Exception:
+                pass
 
     urls: list[str] = []
     pictures = raw_item_json.get("pictures")
@@ -43,7 +63,6 @@ def download_listing_images(
         if thumb and isinstance(thumb, str) and thumb.startswith("http"):
             urls.append(thumb)
 
-    downloaded: list[tuple[bytes, str]] = []
     if not urls:
         return downloaded
 

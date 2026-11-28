@@ -15,8 +15,19 @@
         Tokens consumidos: {{ proposal.llm_tokens_used }}
       </div>
     </div>
-    <div>
-      <a href="{% url 'dashboard:queue' %}" class="btn btn--outline-blue">&larr; Voltar para a Fila</a>
+    <div class="action-bar__group">
+      <form method="post" action="{% url 'dashboard:catalog_optimize' listing.pk %}" style="display: inline;">
+        {% csrf_token %}
+        <button
+          type="submit"
+          class="btn btn--outline-blue"
+          data-loading-text="Re-otimizando com IA..."
+        >
+          Re-otimizar com IA
+        </button>
+      </form>
+      <a href="{% url 'dashboard:catalog_list' %}" class="btn btn--outline-blue">Ver Catálogo</a>
+      <a href="{% url 'dashboard:queue' %}" class="btn btn--outline-blue">&larr; Fila de Revisão</a>
     </div>
   </div>
 
@@ -56,7 +67,7 @@
   <div class="diff-field__header">
     <strong style="color: #3b82f6;">
       {% if dry_run_result.dry_run %}
-      Simulação Dry-Run (Payload Sanitizado pela Whitelist WeDrop)
+      Simulação Dry-Run (Payload Sanitizado pela Whitelist WeDrop + Media Plan)
       {% else %}
       Resultado da Operação Enviada
       {% endif %}
@@ -74,7 +85,7 @@
 </section>
 {% endif %}
 
-<form method="post">
+<form method="post" enctype="multipart/form-data">
   {% csrf_token %}
 
   <div class="diff-grid">
@@ -199,52 +210,216 @@
         </div>
       </div>
 
+      <!-- EDIÇÃO DOS 4 BULLETS DOS CARDS (card_highlights_json) -->
       <div class="diff-field">
         <div class="diff-field__header">
-          <span class="diff-field__label">Destaques Preparados para Cards (Fase 4)</span>
+          <span class="diff-field__label">Destaques dos Cards Informativos (4 Bullets Editáveis para o Playwright)</span>
         </div>
-        <div class="diff-field__readonly-box">{% for hl in card_highlights %}• {{ hl }}
-{% empty %}Nenhum destaque registrado.{% endfor %}</div>
-      </div>
-
-      {% if video_script %}
-      <div class="diff-field">
-        <div class="diff-field__header">
-          <span class="diff-field__label">Roteiro de Vídeo Curto (Fase 4)</span>
-        </div>
-        <div class="diff-field__readonly-box">Hook: {{ video_script.hook }}
-Cenas: {{ video_script.scenes|join:" | " }}
-CTA: {{ video_script.cta }}</div>
-      </div>
-      {% endif %}
-
-      {% if proposal.media_assets_json.assets %}
-      <div class="diff-field">
-        <div class="diff-field__header">
-          <span class="diff-field__label">Ativos Gerados pelo Estúdio Local (1200x1200)</span>
-        </div>
-        <div class="thumb-grid">
-          {% for asset in proposal.media_assets_json.assets %}
-          {% if asset.url %}
-          <a href="{{ asset.url }}" target="_blank" title="{{ asset.label }} ({{ asset.width }}x{{ asset.height }})">
-            <img src="{{ asset.url }}" alt="{{ asset.label }}" class="thumb-grid__img">
-          </a>
-          {% endif %}
+        <div class="attr-list">
+          {% for slot_val in highlight_slots %}
+          <input
+            type="text"
+            name="card_highlight"
+            value="{{ slot_val }}"
+            placeholder="Destaque 0{{ forloop.counter }} (ex: 3 Lâminas em Aço Inox)"
+            class="form-control"
+          >
           {% endfor %}
         </div>
       </div>
-      {% endif %}
+
+      <!-- EDIÇÃO DO ROTEIRO DE VÍDEO (video_script_json) -->
+      <div class="diff-field">
+        <div class="diff-field__header">
+          <span class="diff-field__label">Roteiro do Vídeo Curto (Editável — Narração TTS PT-BR &amp; Legendas)</span>
+        </div>
+        <div class="attr-list">
+          <div>
+            <label class="attr-row__evidence" for="id-video-hook">Hook (Abertura de Impacto)</label>
+            <input
+              type="text"
+              id="id-video-hook"
+              name="video_hook"
+              value="{{ video_script.hook }}"
+              class="form-control"
+              placeholder="Gancho inicial do vídeo..."
+            >
+          </div>
+          <div>
+            <label class="attr-row__evidence" for="id-video-scenes">Cenas (1 frase por linha)</label>
+            <textarea
+              id="id-video-scenes"
+              name="video_scenes"
+              class="form-control"
+              rows="3"
+              placeholder="Uma cena por linha..."
+            >{{ video_scenes_text }}</textarea>
+          </div>
+          <div>
+            <label class="attr-row__evidence" for="id-video-cta">CTA (Chamada Final)</label>
+            <input
+              type="text"
+              id="id-video-cta"
+              name="video_cta"
+              value="{{ video_script.cta }}"
+              class="form-control"
+              placeholder="Chamada para ação final..."
+            >
+          </div>
+        </div>
+      </div>
     </section>
   </div>
+
+  <!-- SEÇÃO ESTÚDIO DE MÍDIA INTERATIVO (UPLOAD DE FOTO + CAPA 1200x1200 + CARDS + VÍDEOS 9:16 e 1:1) -->
+  <section class="media-studio" aria-label="Estúdio de Mídia">
+    <div class="media-studio__header">
+      <div>
+        <h2 class="media-studio__title">Estúdio de Mídia Local — Capa Fundo Branco, Cards HTML &amp; Vídeos Curto (9:16 e 1:1)</h2>
+        <div class="kpi-card__sub">
+          Envie uma foto real do seu computador (ou reutilize a foto vinculada) para gerar/regenerar a Capa 1200x1200, os 2 Cards e os Vídeos com os textos editados acima.
+        </div>
+      </div>
+    </div>
+
+    <div class="media-studio__controls">
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-proposal-source-image">
+          Foto Fonte do Produto (opcional — se vazio, reutiliza a foto do anúncio)
+        </label>
+        <input
+          type="file"
+          id="id-proposal-source-image"
+          name="source_image"
+          accept="image/*"
+          class="form-control"
+        >
+      </div>
+      <div class="action-bar__group">
+        <button
+          type="submit"
+          name="action"
+          value="generate_images"
+          formaction="{% url 'dashboard:proposal_generate_images' proposal.pk %}"
+          class="btn btn--primary"
+          formnovalidate
+          data-loading-text="Gerando Capa e Cards (rembg + Playwright)..."
+        >
+          Gerar / Regenerar Capa e Cards (1200x1200)
+        </button>
+
+        <button
+          type="submit"
+          name="action"
+          value="generate_videos"
+          class="btn btn--outline-blue"
+          formnovalidate
+          data-loading-text="Renderizando Vídeos (FFmpeg + TTS)..."
+        >
+          Gerar / Regenerar Vídeos (9:16 e 1:1)
+        </button>
+      </div>
+    </div>
+
+    {% if studio_image_assets %}
+    <div class="diff-field__header">
+      <span class="diff-field__label">Galeria de Imagens Prontas ({{ studio_image_assets|length }})</span>
+    </div>
+    <div class="media-studio__gallery">
+      {% for img_asset in studio_image_assets %}
+      <div class="media-studio__card">
+        <img
+          src="{{ img_asset.file.url }}"
+          alt="{{ img_asset.get_asset_type_display }}"
+          class="media-studio__preview-img"
+        >
+        <div class="media-studio__meta">
+          <strong>{{ img_asset.get_asset_type_display }}</strong>
+          <span class="badge badge--blue">{{ img_asset.width }}x{{ img_asset.height }}</span>
+        </div>
+        <div class="media-studio__actions">
+          <a href="{{ img_asset.file.url }}" target="_blank" class="btn btn--outline-blue">
+            Abrir em Nova Aba
+          </a>
+          <a href="{{ img_asset.file.url }}" download class="btn btn--outline-blue">
+            Download
+          </a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="diff-field__readonly-box" style="margin-bottom: 1rem;">
+      Nenhuma imagem gerada ainda. Selecione uma foto acima e clique em <strong>Gerar / Regenerar Capa e Cards (1200x1200)</strong>.
+    </div>
+    {% endif %}
+
+    {% if studio_video_assets %}
+    <div class="diff-field__header">
+      <span class="diff-field__label">Vídeos Promocionais Renderizados ({{ studio_video_assets|length }})</span>
+    </div>
+    <div class="media-studio__video-grid">
+      {% for vid_asset in studio_video_assets %}
+      <div class="media-studio__card">
+        <video
+          controls
+          preload="metadata"
+          class="media-studio__video-player"
+        >
+          <source src="{{ vid_asset.file.url }}" type="video/mp4">
+          Seu navegador não suporta reprodução de vídeo HTML5.
+        </video>
+        <div class="media-studio__meta">
+          <strong>{{ vid_asset.get_asset_type_display }}</strong>
+          <span class="badge badge--blue">
+            {{ vid_asset.width }}x{{ vid_asset.height }} |
+            {{ vid_asset.metadata_json.duration_seconds|default:"-" }}s
+          </span>
+        </div>
+        <div class="media-studio__actions">
+          <a href="{{ vid_asset.file.url }}" target="_blank" class="btn btn--outline-blue">
+            Abrir MP4
+          </a>
+          <a href="{{ vid_asset.file.url }}" download class="btn btn--primary">
+            Download MP4
+          </a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
 
   <!-- BARRA DE AÇÕES -->
   <section class="action-bar" aria-label="Ações de Revisão e Publicação">
     <div class="action-bar__group">
-      <button type="submit" name="action" value="save_approve" class="btn btn--primary">
+      <button
+        type="submit"
+        name="action"
+        value="save_draft"
+        class="btn btn--outline-blue"
+        data-loading-text="Salvando Rascunho..."
+      >
+        Salvar Rascunho
+      </button>
+
+      <button
+        type="submit"
+        name="action"
+        value="save_approve"
+        class="btn btn--primary"
+        data-loading-text="Aprovando..."
+      >
         Salvar e Aprovar
       </button>
 
-      <button type="submit" name="action" value="dry_run" class="btn btn--outline-blue">
+      <button
+        type="submit"
+        name="action"
+        value="dry_run"
+        class="btn btn--outline-blue"
+        data-loading-text="Simulando Dry-Run..."
+      >
         Simular Patch (Dry-Run)
       </button>
 
@@ -267,6 +442,7 @@ CTA: {{ video_script.cta }}</div>
         value="publish"
         class="btn btn--primary"
         data-confirm="Enviar PATCH de conteúdo ao vivo para o Mercado Livre?"
+        data-loading-text="Publicando no Marketplace..."
       >
         Publicar no Marketplace
       </button>

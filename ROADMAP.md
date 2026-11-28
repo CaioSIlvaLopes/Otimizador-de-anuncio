@@ -1,8 +1,8 @@
 # ROADMAP.md — Motor de Otimização de Anúncios (Watcher + Patch)
 
 ## Status Geral do Projeto
-- **Progresso atual:** **15 de 23 itens concluídos (~65%)**
-- **Suíte de testes atual:** **46 testes automatizados passando (`python manage.py test`)**
+- **Progresso atual:** **18 de 28 itens concluídos (~64%)**
+- **Suíte de testes atual:** **54 testes automatizados passando (`python manage.py test`)**
 - **Trava de segurança ativa:** **`MARKETPLACE_WRITE_ENABLED=False`** (modo somente leitura até a validação da Fase 3 no Mercado Livre real)
 - **Bloqueio externo em aberto:** **Item 3** (aguardando aprovação da OpenPlatform no Mercado Livre Developers para liberar OAuth2 na conta PJ e concluir o **Item 14**)
 
@@ -32,12 +32,19 @@
 - [x] **13.** Implementar Rollback em 1 clique para `ListingSnapshot` baseline e `publish_proposal_task` com jitter (`45s–150s`) e circuit-breaker
 - [ ] **14.** Validar ponta a ponta em 3 a 5 anúncios reais no Mercado Livre e monitorar sincronização de estoque da WeDrop por 24h *(depende do Item 3)*
 
-### Fase 4: Estúdio Local de Mídia (3/5)
+### Fase 4: Estúdio Local de Mídia (5/5)
 - [x] **15.** Criar `apps.media_studio` (`MediaAsset`) roteado estritamente na fila `queue_media` e contabilização `DailyQuotaLog.record_media_job()`
 - [x] **16.** Implementar capa fundo branco `#FFFFFF` 1200x1200 local com `rembg` (modelo leve `u2netp` em CPU) e `Pillow` + recorte transparente PNG
 - [x] **17.** Criar templates HTML/CSS de cards informativos (`card_benefits.html` e `card_specs.html`) renderizados em 1200x1200 via `Playwright` Chromium headless + comando `generate_media` (com suporte a `--source-image` arquivo/pasta e `--use-sample-image`)
-- [ ] **18.** Construir pipeline de vídeo curto com `FFmpeg`, TTS PT-BR e legendas em 9:16 (ML Clips/TikTok) e 1:1 (Shopee)
-- [ ] **19.** Conectar upload de imagens/vídeos no `MercadoLivreAdapter` e preview completo com player `<video>` no painel
+- [x] **18.** Construir pipeline de vídeo curto com `FFmpeg` (`imageio-ffmpeg`), TTS PT-BR (`edge-tts`) e legendas em 9:16 (ML Clips/TikTok, `1080x1920`) e 1:1 (Shopee, `1080x1080`)
+- [x] **19.** Conectar upload de imagens (`upload_picture` + `media_plan`) no `MercadoLivreAdapter` e preview completo com player HTML5 `<video controls>` no painel
+
+### Melhorias & Usabilidade — Antes da Produção (1/5)
+- [x] **24.** Painel Operacional Zero-Terminal: login próprio Dark Mode (`/dashboard/login/`), sidebar responsiva global, tela de Catálogo & Laboratório de Produtos com upload de foto real (`/dashboard/catalog/` e `/dashboard/catalog/new/`), edição de `card_highlights`/`video_script` e disparo de IA/capa/cards/vídeos direto no navegador
+- [ ] **25.** Painel de Gestão Zero-Admin: telas dedicadas no `/dashboard/` para Contas & Conexões (OAuth, teto diário, circuit-breaker e Watcher manual), Prompts & Blocklist (versionamento e termos proibidos) e Cotas & Saúde do Sistema (histórico de tokens, patches e jobs de mídia sem abrir `/admin/`)
+- [ ] **26.** Evolução Visual da Capa e Cards (`rembg` + `Playwright`): testar modelos de recorte com bordas mais limpas, adicionar sombra suave de contato no produto, criar novos layouts de cards (embalagem/uso) e opção de tema claro/escuro por produto
+- [ ] **27.** Acabamento dos Vídeos (`FFmpeg` + `edge-tts`): efeito de zoom suave (Ken Burns), transições sem corte seco, legendas `.ass` estilizadas para mobile, controle de voz/velocidade do TTS e opção de trilha sonora de fundo em volume baixo
+- [ ] **28.** Calibragem dos Sub-Agentes de IA com produtos reais das lojas: refinar prompts para eliminar frases genéricas com "cara de IA", melhorar títulos SEO para busca real no Mercado Livre e aumentar precisão da ficha técnica
 
 ### Fase 5: Multicanal e Produção (0/4)
 - [ ] **20.** Cadastrar apps na Shopee Open Platform (v2) e TikTok Shop Seller API + suporte HMAC-SHA256 no `accounts_vault`
@@ -77,6 +84,9 @@
 .\venv\Scripts\python.exe manage.py generate_media --proposal-id=1 --source-image="C:\caminho\para\foto_ou_pasta"
 .\venv\Scripts\python.exe manage.py generate_media --proposal-id=1 --use-sample-image
 
-# 7. Executar toda a suíte de testes automatizados (46 testes)
+# 7. Gerar Vídeos MP4 9:16 (1080x1920) e 1:1 (1080x1080) com FFmpeg + TTS PT-BR
+.\venv\Scripts\python.exe manage.py generate_media --proposal-id=1 --videos-only
+
+# 8. Executar toda a suíte de testes automatizados (50 testes)
 .\venv\Scripts\python.exe manage.py test
 ```

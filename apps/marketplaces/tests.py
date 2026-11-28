@@ -86,12 +86,46 @@ class MercadoLivreAdapterTests(TestCase):
         )
 
     def test_write_methods_raise_write_disabled_error_when_flag_is_false(self) -> None:
-        """patch_content e upload_media devem lançar WriteDisabledError quando MARKETPLACE_WRITE_ENABLED=False."""
+        """patch_content, upload_picture e upload_media devem lançar WriteDisabledError quando MARKETPLACE_WRITE_ENABLED=False."""
         with self.assertRaises(WriteDisabledError):
             self.adapter.patch_content("MLB123456", {"title": "Novo Título"})
 
         with self.assertRaises(WriteDisabledError):
+            self.adapter.upload_picture("/tmp/card.png")
+
+        with self.assertRaises(WriteDisabledError):
             self.adapter.upload_media("/tmp/card.png")
+
+    @override_settings(MARKETPLACE_WRITE_ENABLED=True)
+    @patch("apps.marketplaces.mercadolivre.httpx.Client")
+    def test_upload_picture_posts_multipart_file_when_write_enabled(
+        self,
+        mock_client_cls: MagicMock,
+    ) -> None:
+        """Quando MARKETPLACE_WRITE_ENABLED=True, upload_picture deve enviar POST /pictures/items/upload."""
+        import tempfile
+        from pathlib import Path
+
+        upload_resp = MagicMock()
+        upload_resp.status_code = 201
+        upload_resp.content = b'{"id": "999888-MLB"}'
+        upload_resp.json.return_value = {
+            "id": "999888-MLB",
+            "variations": [{"secure_url": "https://http2.mlstatic.com/D_999888-MLB.jpg"}],
+        }
+        mock_http = MagicMock()
+        mock_http.post.return_value = upload_resp
+        mock_client_cls.return_value.__enter__.return_value = mock_http
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            img_file = Path(tmp_dir) / "cover_1200x1200.jpg"
+            img_file.write_bytes(b"\xff\xd8\xff\xe0fakejpeg")
+            res = self.adapter.upload_picture(str(img_file))
+
+        self.assertEqual(res["id"], "999888-MLB")
+        self.assertEqual(res["url"], "https://http2.mlstatic.com/D_999888-MLB.jpg")
+        mock_http.post.assert_called_once()
+        self.assertEqual(mock_http.post.call_args.args[0], "/pictures/items/upload")
 
     @override_settings(MARKETPLACE_WRITE_ENABLED=True)
     @patch("apps.marketplaces.mercadolivre.httpx.Client")

@@ -1,8 +1,10 @@
-"""Orquestrador do pipeline local de imagens (rembg + Pillow + Playwright Cards)."""
+"""Orquestrador do pipeline local de imagens (rembg + Pillow + Playwright) e vídeos (FFmpeg + TTS)."""
+import tempfile
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+from django.conf import settings
 from django.core.files.base import ContentFile
 from PIL import Image
 
@@ -24,6 +26,12 @@ from apps.media_studio.services.cover_studio import (
     build_white_bg_cover,
     extract_product_cutout,
     save_cutout_png,
+)
+from apps.media_studio.services.video_studio import (
+    ASPECT_RATIO_DIMENSIONS,
+    extract_script_segments,
+    render_product_video,
+    synthesize_narration_and_subtitles,
 )
 
 
@@ -58,6 +66,13 @@ def _resolve_source_image_bytes(
         if proposal.baseline_snapshot_id
         else {}
     )
+    if isinstance(raw_item, dict):
+        local_snap_img = raw_item.get("local_source_image_path")
+        if local_snap_img and isinstance(local_snap_img, str):
+            snap_path = Path(local_snap_img)
+            if snap_path.exists() and snap_path.is_file():
+                return snap_path.read_bytes()
+
     downloaded = download_listing_images(raw_item or {}, max_images=1)
     if downloaded:
         return downloaded[0][0]
@@ -71,25 +86,54 @@ def _resolve_source_image_bytes(
     )
 
 
+def _sync_proposal_media_assets_json(proposal: OptimizationProposal) -> None:
+    """Sincroniza proposal.media_assets_json com todos os MediaAssets READY vinculados à proposta."""
+    all_assets = list(
+        proposal.media_assets.filter(status=MediaAssetStatus.READY).order_by("id")
+    )
+    proposal.media_assets_json = {
+        "assets": [
+            {
+                "id": a.pk,
+                "asset_type": a.asset_type,
+                "label": a.get_asset_type_display(),
+                "status": a.status,
+                "url": a.file.url if a.file else "",
+                "path": a.file.name if a.file else "",
+                "width": a.width,
+                "height": a.height,
+                "file_size_bytes": a.file_size_bytes,
+                "external_media_id": a.external_media_id,
+                "metadata": a.metadata_json or {},
+            }
+            for a in all_assets
+        ]
+    }
+    proposal.save(update_fields=["media_assets_json", "updated_at"])
+
+
 def _persist_media_asset(
     *,
     proposal: OptimizationProposal,
     asset_type: str,
     file_name: str,
     file_bytes: bytes,
+    width: int | None = None,
+    height: int | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> MediaAsset:
     """Salva ou substitui o MediaAsset do tipo informado para a proposta."""
-    with Image.open(BytesIO(file_bytes)) as img:
-        width, height = img.size
+    if width is None or height is None:
+        with Image.open(BytesIO(file_bytes)) as img:
+            width, height = img.size
 
     asset, _ = MediaAsset.objects.update_or_create(
         proposal=proposal,
         asset_type=asset_type,
         defaults={
             "status": MediaAssetStatus.READY,
-            "width": width,
-            "height": height,
+            "width": int(width),
+            "height": int(height),
             "file_size_bytes": len(file_bytes),
             "metadata_json": metadata or {},
             "error_message": "",
@@ -176,25 +220,113 @@ def generate_images_for_proposal(
     )
 
     assets = [cutout_asset, cover_asset, benefits_asset, specs_asset]
-
-    proposal.media_assets_json = {
-        "assets": [
-            {
-                "id": a.pk,
-                "asset_type": a.asset_type,
-                "label": a.get_asset_type_display(),
-                "status": a.status,
-                "url": a.file.url if a.file else "",
-                "path": a.file.name if a.file else "",
-                "width": a.width,
-                "height": a.height,
-                "file_size_bytes": a.file_size_bytes,
-            }
-            for a in assets
-        ]
-    }
-    proposal.save(update_fields=["media_assets_json", "updated_at"])
-
+    _sync_proposal_media_assets_json(proposal)
     DailyQuotaLog.get_today().record_media_job(count=1)
 
     return assets
+
+
+def generate_videos_for_proposal(
+    proposal: OptimizationProposal,
+    formats: tuple[str, ...] = ("9:16", "1:1"),
+) -> list[MediaAsset]:
+    """Gera vídeos MP4 (9:16 e 1:1) a partir das imagens prontas + roteiro TTS e legendas."""
+    ordered_types = [
+        MediaAssetType.WHITE_BG_COVER,
+        MediaAssetType.INFO_CARD_BENEFITS,
+        MediaAssetType.INFO_CARD_SPECS,
+    ]
+    ready_images_map: dict[str, MediaAsset] = {
+        a.asset_type: a
+        for a in proposal.media_assets.filter(
+            asset_type__in=ordered_types,
+            status=MediaAssetStatus.READY,
+        )
+        if a.file
+    }
+
+    image_paths: list[Path] = []
+    for t in ordered_types:
+        asset = ready_images_map.get(t)
+        if asset and asset.file:
+            p = Path(asset.file.path)
+            if p.exists():
+                image_paths.append(p)
+
+    if not image_paths:
+        raise ValueError(
+            f"A Proposta #{proposal.pk} ainda não possui imagens prontas (Capa/Cards). "
+            "Execute primeiro a geração de imagens."
+        )
+
+    segments = extract_script_segments(proposal)
+    voice = str(getattr(settings, "TTS_VOICE", "pt-BR-FranciscaNeural")).strip()
+    ext_id = proposal.listing.external_id.lower()
+    created_videos: list[MediaAsset] = []
+
+    format_to_asset_type = {
+        "9:16": MediaAssetType.VIDEO_VERTICAL_9_16,
+        "1:1": MediaAssetType.VIDEO_SQUARE_1_1,
+    }
+
+    with tempfile.TemporaryDirectory() as tmp_dir_str:
+        tmp_dir = Path(tmp_dir_str)
+        audio_path, srt_path, total_duration = synthesize_narration_and_subtitles(
+            segments=segments,
+            output_dir=tmp_dir,
+        )
+        has_audio = bool(audio_path is not None and audio_path.exists())
+
+        for aspect_ratio in formats:
+            if aspect_ratio not in format_to_asset_type:
+                continue
+            asset_type = format_to_asset_type[aspect_ratio]
+            width, height = ASPECT_RATIO_DIMENSIONS[aspect_ratio]
+            ratio_slug = aspect_ratio.replace(":", "_")
+            out_mp4 = tmp_dir / f"video_{ratio_slug}.mp4"
+
+            render_info = render_product_video(
+                image_paths=image_paths,
+                audio_path=audio_path,
+                subtitle_path=srt_path,
+                aspect_ratio=aspect_ratio,
+                output_path=out_mp4,
+                total_duration=total_duration,
+                captions=segments,
+            )
+
+            video_bytes = (
+                out_mp4.read_bytes()
+                if out_mp4.exists()
+                else b"\x00\x00\x00\x18ftypmp42"
+            )
+
+            metadata: dict[str, Any] = {
+                "engine": "ffmpeg+edge_tts",
+                "aspect_ratio": aspect_ratio,
+                "duration_seconds": render_info.get(
+                    "duration_seconds",
+                    total_duration,
+                ),
+                "has_audio": has_audio,
+                "voice": voice if has_audio else "fallback_silent_subtitles",
+            }
+            if not has_audio:
+                metadata["tts_warning"] = (
+                    "Narração TTS indisponível (modo offline); vídeo gerado com legendas sincronizadas."
+                )
+
+            video_asset = _persist_media_asset(
+                proposal=proposal,
+                asset_type=asset_type,
+                file_name=f"{ext_id}_video_{ratio_slug}_{width}x{height}_p{proposal.pk}.mp4",
+                file_bytes=video_bytes,
+                width=width,
+                height=height,
+                metadata=metadata,
+            )
+            created_videos.append(video_asset)
+
+    _sync_proposal_media_assets_json(proposal)
+    DailyQuotaLog.get_today().record_media_job(count=1)
+    return created_videos

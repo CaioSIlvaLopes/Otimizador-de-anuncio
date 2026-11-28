@@ -1,7 +1,10 @@
-"""Testes unitários rápidos e determinísticos do app media_studio (com mocks para rembg e Playwright)."""
+"""Testes unitários rápidos e determinísticos do app media_studio (Fases 4A e 4B com mocks)."""
+import tempfile
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from django.core.files.base import ContentFile
 from django.test import TestCase
 from PIL import Image
 
@@ -28,8 +31,15 @@ from apps.media_studio.services.cover_studio import (
     build_white_bg_cover,
     save_cutout_png,
 )
-from apps.media_studio.services.pipeline import generate_images_for_proposal
-from apps.media_studio.tasks import generate_proposal_images_task
+from apps.media_studio.services.pipeline import (
+    generate_images_for_proposal,
+    generate_videos_for_proposal,
+)
+from apps.media_studio.services.video_studio import render_product_video
+from apps.media_studio.tasks import (
+    generate_proposal_images_task,
+    generate_proposal_videos_task,
+)
 from core.celery import app as celery_app
 
 
@@ -53,7 +63,7 @@ def _make_fake_cutout_rgba_bytes() -> bytes:
 
 
 class MediaStudioPhase4ATests(TestCase):
-    """Valida geração de capa 1200x1200, templates de cards HTML, orquestrador e fila queue_media."""
+    """Valida geração de capa 1200x1200, cards HTML, vídeos 9:16 e 1:1, orquestrador e fila queue_media."""
 
     def setUp(self) -> None:
         self.account = MarketplaceAccount.objects.create(
@@ -110,6 +120,14 @@ class MediaStudioPhase4ATests(TestCase):
                 "Copo Compacto de 250ml",
                 "Recarregável via Cabo USB",
             ],
+            video_script_json={
+                "hook": "Cansado de picar alho na mão?",
+                "scenes": [
+                    "3 lâminas em aço inox",
+                    "Recarga prática via USB",
+                ],
+                "cta": "Peça já o seu!",
+            },
             status=ProposalStatus.PENDING_REVIEW,
         )
 
@@ -129,11 +147,9 @@ class MediaStudioPhase4ATests(TestCase):
             self.assertEqual(cover.size, (1200, 1200))
             self.assertEqual(cover.mode, "RGB")
 
-            # Verifica que os 4 cantos são branco puro (255, 255, 255)
             for corner in ((0, 0), (1199, 0), (0, 1199), (1199, 1199)):
                 self.assertEqual(cover.getpixel(corner), (255, 255, 255))
 
-            # Verifica que o centro contém o produto recortado (não é branco)
             center_pixel = cover.getpixel((600, 600))
             self.assertNotEqual(center_pixel, (255, 255, 255))
 
@@ -154,7 +170,6 @@ class MediaStudioPhase4ATests(TestCase):
         self.assertIn("Genérica", specs_html)
         self.assertIn("Aço Inox", specs_html)
         self.assertIn("1 Mini Processador 250ml", specs_html)
-        # Campos None (voltage, dimensions, model) e SELLER_SKU jamais devem aparecer
         self.assertNotIn("None", specs_html)
         self.assertNotIn("Voltagem", specs_html)
         self.assertNotIn("Dimensões", specs_html)
@@ -208,10 +223,142 @@ class MediaStudioPhase4ATests(TestCase):
         quota = DailyQuotaLog.get_today()
         self.assertEqual(quota.media_jobs_run, 1)
 
-    def test_generate_proposal_images_task_is_routed_to_queue_media(self) -> None:
-        """Garante que generate_proposal_images_task está isolada na fila queue_media."""
+    def test_generate_proposal_images_and_videos_tasks_are_routed_to_queue_media(
+        self,
+    ) -> None:
+        """Garante que generate_proposal_images_task e generate_proposal_videos_task estão na queue_media."""
         self.assertEqual(generate_proposal_images_task.queue, "queue_media")
+        self.assertEqual(generate_proposal_videos_task.queue, "queue_media")
         routes = celery_app.conf.task_routes
         self.assertEqual(routes["apps.media_studio.*"]["queue"], "queue_media")
-        self.assertEqual(compute_sample := len(build_synthetic_sample_image()), compute_sample)
+        self.assertEqual(
+            compute_sample := len(build_synthetic_sample_image()),
+            compute_sample,
+        )
         self.assertEqual(MediaAsset.objects.count(), 0)
+
+    @patch("apps.media_studio.services.video_studio.resolve_ffmpeg_binary", return_value="ffmpeg")
+    @patch("apps.media_studio.services.video_studio.subprocess.run")
+    def test_render_product_video_builds_ffmpeg_commands_for_9_16_and_1_1_with_relative_subs(
+        self,
+        mock_subprocess_run: MagicMock,
+        _mock_ffmpeg_bin: MagicMock,
+    ) -> None:
+        """Valida argumentos FFmpeg para 9:16 (1080x1920) e 1:1 (1080x1080) e legenda relativa subs.srt."""
+        mock_proc = MagicMock()
+        mock_proc.returncode = 0
+        mock_subprocess_run.return_value = mock_proc
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            slide_path = tmp_path / "source_card.png"
+            slide_path.write_bytes(_make_fake_png_bytes(1200, 1200))
+            srt_path = tmp_path / "custom.srt"
+            srt_path.write_text(
+                "1\n00:00:00,000 --> 00:00:03,000\nLegenda de teste\n",
+                encoding="utf-8",
+            )
+
+            out_9_16 = tmp_path / "video_9_16.mp4"
+            res_9_16 = render_product_video(
+                image_paths=[slide_path],
+                audio_path=None,
+                subtitle_path=srt_path,
+                aspect_ratio="9:16",
+                output_path=out_9_16,
+                total_duration=9.0,
+            )
+            self.assertEqual((res_9_16["width"], res_9_16["height"]), (1080, 1920))
+
+            call_9_16 = mock_subprocess_run.call_args_list[0]
+            cmd_9_16_str = " ".join(call_9_16.args[0])
+            self.assertIn("1080:1920", cmd_9_16_str)
+            self.assertIn("subtitles=subs.srt", cmd_9_16_str)
+            self.assertIn("libx264", cmd_9_16_str)
+            self.assertIn("yuv420p", cmd_9_16_str)
+            self.assertIn("+faststart", cmd_9_16_str)
+            self.assertIsNotNone(call_9_16.kwargs.get("cwd"))
+
+            out_1_1 = tmp_path / "video_1_1.mp4"
+            res_1_1 = render_product_video(
+                image_paths=[slide_path],
+                audio_path=None,
+                subtitle_path=srt_path,
+                aspect_ratio="1:1",
+                output_path=out_1_1,
+                total_duration=9.0,
+            )
+            self.assertEqual((res_1_1["width"], res_1_1["height"]), (1080, 1080))
+            call_1_1 = mock_subprocess_run.call_args_list[1]
+            cmd_1_1_str = " ".join(call_1_1.args[0])
+            self.assertIn("1080:1080", cmd_1_1_str)
+            self.assertIn("subtitles=subs.srt", cmd_1_1_str)
+
+    @patch("apps.media_studio.services.pipeline.render_product_video")
+    @patch("apps.media_studio.services.pipeline.synthesize_narration_and_subtitles")
+    def test_generate_videos_for_proposal_creates_9_16_and_1_1_assets_and_increments_quota(
+        self,
+        mock_synth_tts: MagicMock,
+        mock_render_video: MagicMock,
+    ) -> None:
+        """generate_videos_for_proposal deve criar VIDEO_VERTICAL_9_16 e VIDEO_SQUARE_1_1 e atualizar cota."""
+        # Cria capa pronta prévia para servir de insumo aos vídeos
+        cover_asset = MediaAsset.objects.create(
+            proposal=self.proposal,
+            asset_type=MediaAssetType.WHITE_BG_COVER,
+            status=MediaAssetStatus.READY,
+            width=1200,
+            height=1200,
+            file_size_bytes=1024,
+        )
+        cover_asset.file.save(
+            "test_cover_for_video.png",
+            ContentFile(_make_fake_png_bytes(1200, 1200)),
+            save=True,
+        )
+
+        mock_synth_tts.return_value = (None, None, 10.5)
+
+        def _fake_render(**kwargs):
+            out_path: Path = kwargs["output_path"]
+            out_path.write_bytes(b"\x00\x00\x00\x18ftypmp42fakevideo")
+            aspect = kwargs["aspect_ratio"]
+            w, h = (1080, 1920) if aspect == "9:16" else (1080, 1080)
+            return {
+                "aspect_ratio": aspect,
+                "width": w,
+                "height": h,
+                "duration_seconds": 10.5,
+                "has_audio": False,
+                "output_path": str(out_path),
+            }
+
+        mock_render_video.side_effect = _fake_render
+
+        videos = generate_videos_for_proposal(self.proposal)
+        self.assertEqual(len(videos), 2)
+        video_types = {v.asset_type for v in videos}
+        self.assertEqual(
+            video_types,
+            {
+                MediaAssetType.VIDEO_VERTICAL_9_16,
+                MediaAssetType.VIDEO_SQUARE_1_1,
+            },
+        )
+
+        v_9_16 = MediaAsset.objects.get(
+            proposal=self.proposal,
+            asset_type=MediaAssetType.VIDEO_VERTICAL_9_16,
+        )
+        v_1_1 = MediaAsset.objects.get(
+            proposal=self.proposal,
+            asset_type=MediaAssetType.VIDEO_SQUARE_1_1,
+        )
+        self.assertEqual((v_9_16.width, v_9_16.height), (1080, 1920))
+        self.assertEqual((v_1_1.width, v_1_1.height), (1080, 1080))
+
+        self.proposal.refresh_from_db()
+        self.assertEqual(len(self.proposal.media_assets_json["assets"]), 3)
+
+        quota = DailyQuotaLog.get_today()
+        self.assertEqual(quota.media_jobs_run, 1)

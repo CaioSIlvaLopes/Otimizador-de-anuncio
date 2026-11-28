@@ -1,0 +1,144 @@
+{% extends "dashboard/base.html" %}
+
+{% block title %}Novo Produto / Anúncio de Teste — Catalog Engine{% endblock %}
+
+{% block content %}
+<section class="proposal-header">
+  <div class="proposal-header__top">
+    <div>
+      <h1 style="margin: 0; font-size: 1.35rem;">Cadastrar Novo Produto / Anúncio de Teste</h1>
+      <div class="kpi-card__sub">
+        Cadastre um anúncio bruto com foto real do computador. O sistema cria automaticamente o <code>ListingSnapshot(is_baseline=True)</code> imutável.
+      </div>
+    </div>
+    <div>
+      <a href="{% url 'dashboard:catalog_list' %}" class="btn btn--outline-blue">&larr; Voltar ao Catálogo</a>
+    </div>
+  </div>
+</section>
+
+<section class="diff-column diff-column--proposal">
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+
+    <div class="diff-grid">
+      <div>
+        <div class="diff-field">
+          <div class="diff-field__header">
+            <label class="diff-field__label" for="id-account-id">Conta / Loja</label>
+          </div>
+          <select id="id-account-id" name="account_id" class="filter-bar__select">
+            {% for acc in accounts %}
+            <option value="{{ acc.pk }}">{{ acc.name }} ({{ acc.get_channel_display }})</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="diff-field">
+          <div class="diff-field__header">
+            <label class="diff-field__label" for="id-external-id">ID Externo (opcional — gera automático se vazio)</label>
+          </div>
+          <input
+            type="text"
+            id="id-external-id"
+            name="external_id"
+            placeholder="Ex: MLB_LOCAL_0001"
+            class="form-control"
+          >
+        </div>
+
+        <div class="diff-field">
+          <div class="diff-field__header">
+            <label class="diff-field__label" for="id-sku-readonly">SKU WeDrop (Somente Leitura / Protegido)</label>
+          </div>
+          <input
+            type="text"
+            id="id-sku-readonly"
+            name="sku_readonly"
+            placeholder="Ex: WD-MARMITA-01"
+            class="form-control"
+          >
+        </div>
+
+        <div class="diff-field">
+          <div class="diff-field__header">
+            <label class="diff-field__label" for="id-sold-quantity">
+              Quantidade Vendida (use &gt; 0 para testar trava automática de título no Pre-Flight)
+            </label>
+          </div>
+          <input
+            type="number"
+            id="id-sold-quantity"
+            name="sold_quantity"
+            value="0"
+            min="0"
+            class="form-control"
+          >
+        </div>
+      </div>
+
+      <div>
+        <div class="diff-field">
+          <div class="diff-field__header">
+            <label class="diff-field__label" for="id-original-title">Título Original Bruto (do Fornecedor) *</label>
+          </div>
+          <input
+            type="text"
+            id="id-original-title"
+            name="original_title"
+            placeholder="Ex: Marmiteira Eletrica Termica Bivolt Preta Portatil"
+            class="form-control"
+            required
+          >
+        </div>
+
+        <div class="diff-field">
+          <div class="diff-field__header">
+            <label class="diff-field__label" for="id-original-description">Descrição Original Bruta</label>
+          </div>
+          <textarea
+            id="id-original-description"
+            name="original_description"
+            class="form-control form-control--textarea"
+            style="min-height: 140px;"
+            placeholder="Cole aqui a descrição bruta do fornecedor com as especificações reais..."
+          ></textarea>
+        </div>
+
+        <div class="diff-field">
+          <div class="diff-field__header">
+            <label class="diff-field__label" for="id-source-image">
+              Foto Real do Produto (Usada pelo Extrator Multimodal e pelo rembg 1200x1200)
+            </label>
+          </div>
+          <input
+            type="file"
+            id="id-source-image"
+            name="source_image"
+            accept="image/*"
+            class="form-control"
+          >
+        </div>
+
+        <div class="diff-field">
+          <label class="checkbox-row">
+            <input type="checkbox" name="run_ai_now" value="1">
+            <span>Já rodar IA (4 sub-agentes Gemini 2.5 Flash) imediatamente ao salvar</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="action-bar__group" style="margin-top: 0.75rem;">
+      <button
+        type="submit"
+        class="btn btn--primary"
+        data-loading-text="Salvando e Processando..."
+      >
+        Salvar Produto no Catálogo
+      </button>
+      <a href="{% url 'dashboard:catalog_list' %}" class="btn btn--outline-blue">Cancelar</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

@@ -298,6 +298,72 @@ class CatalogWatcherAndSnapshotTests(TestCase):
         self.assertTrue(sim["dry_run"])
         self.assertNotIn("title", sim["payload"])
 
+    def test_simulate_proposal_patch_returns_media_plan_with_white_bg_cover_first(
+        self,
+    ) -> None:
+        """simulate_proposal_patch deve retornar media_plan com WHITE_BG_COVER em 1º lugar."""
+        from django.core.files.base import ContentFile
+        from apps.media_studio.models import MediaAsset, MediaAssetStatus, MediaAssetType
+
+        listing = Listing.objects.create(
+            account=self.account,
+            external_id="MLB6500",
+            original_title="Produto Media Plan",
+            sold_quantity=0,
+        )
+        snapshot = ListingSnapshot.objects.create(
+            listing=listing,
+            raw_item_json={"id": "MLB6500", "title": "Produto Media Plan"},
+            raw_description_json={"plain_text": "Desc"},
+            category_attributes_json=[],
+            is_baseline=True,
+        )
+        proposal = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snapshot,
+            proposed_title="Produto Media Plan Otimizado",
+            proposed_description="Descrição nova.",
+        )
+
+        # Cria Card Specs antes da Capa para garantir que a ordenação coloca WHITE_BG_COVER em 1º
+        card_specs = MediaAsset.objects.create(
+            proposal=proposal,
+            asset_type=MediaAssetType.INFO_CARD_SPECS,
+            status=MediaAssetStatus.READY,
+            width=1200,
+            height=1200,
+        )
+        card_specs.file.save("specs.png", ContentFile(b"fakepng"), save=True)
+
+        cover = MediaAsset.objects.create(
+            proposal=proposal,
+            asset_type=MediaAssetType.WHITE_BG_COVER,
+            status=MediaAssetStatus.READY,
+            width=1200,
+            height=1200,
+        )
+        cover.file.save("cover.jpg", ContentFile(b"fakejpg"), save=True)
+
+        card_benefits = MediaAsset.objects.create(
+            proposal=proposal,
+            asset_type=MediaAssetType.INFO_CARD_BENEFITS,
+            status=MediaAssetStatus.READY,
+            width=1200,
+            height=1200,
+        )
+        card_benefits.file.save("benefits.png", ContentFile(b"fakepng"), save=True)
+
+        sim = simulate_proposal_patch(proposal, include_media=True)
+        ordered_pics = sim["media_plan"]["ordered_pictures"]
+        self.assertEqual(len(ordered_pics), 3)
+        self.assertEqual(ordered_pics[0]["asset_type"], MediaAssetType.WHITE_BG_COVER)
+        self.assertEqual(ordered_pics[0]["position"], 1)
+        self.assertEqual(ordered_pics[1]["asset_type"], MediaAssetType.INFO_CARD_BENEFITS)
+        self.assertEqual(ordered_pics[2]["asset_type"], MediaAssetType.INFO_CARD_SPECS)
+        self.assertIn("pictures", sim["payload"])
+        self.assertNotIn("price", sim["payload"])
+        self.assertNotIn("seller_custom_field", sim["payload"])
+
     @override_settings(MARKETPLACE_WRITE_ENABLED=True)
     @patch("apps.catalog.services.publisher.get_adapter_for_account")
     def test_publish_proposal_enforces_max_daily_patches_quota(

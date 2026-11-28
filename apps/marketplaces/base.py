@@ -27,8 +27,12 @@ class MarketplaceAdapter(ABC):
         """Retorna a lista de atributos técnicos exigidos/suportados pela categoria."""
 
     @abstractmethod
+    def upload_picture(self, file_path: str) -> dict:
+        """Envia imagem ao marketplace e retorna {'id': ..., 'url': ...} (bloqueado se MARKETPLACE_WRITE_ENABLED=False)."""
+
+    @abstractmethod
     def upload_media(self, file_path: str) -> str:
-        """Envia mídia ao marketplace (bloqueado enquanto MARKETPLACE_WRITE_ENABLED=False)."""
+        """Envia mídia ao marketplace e retorna o external_media_id."""
 
     @abstractmethod
     def patch_content(self, external_id: str, payload: dict) -> dict:

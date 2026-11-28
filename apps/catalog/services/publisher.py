@@ -1,4 +1,4 @@
-"""Serviço de publicação segura com Pre-Flight Check, modo Dry-Run e controle de cota diária."""
+"""Serviço de publicação segura com Pre-Flight Check, modo Dry-Run, plano de mídia e cota diária."""
 from typing import Any
 
 from django.conf import settings
@@ -13,11 +13,77 @@ from apps.marketplaces.exceptions import (
 )
 from apps.marketplaces.factory import get_adapter_for_account
 from apps.marketplaces.sanitizer import sanitize_patch_payload
+from apps.media_studio.models import MediaAsset, MediaAssetStatus, MediaAssetType
+
+IMAGE_UPLOAD_PRIORITY: tuple[str, ...] = (
+    MediaAssetType.WHITE_BG_COVER,
+    MediaAssetType.INFO_CARD_BENEFITS,
+    MediaAssetType.INFO_CARD_SPECS,
+)
+
+VIDEO_ASSET_TYPES: tuple[str, ...] = (
+    MediaAssetType.VIDEO_VERTICAL_9_16,
+    MediaAssetType.VIDEO_SQUARE_1_1,
+)
+
+
+def _get_ordered_ready_images(proposal: OptimizationProposal) -> list[MediaAsset]:
+    """Retorna as imagens prontas na ordem oficial: Capa Fundo Branco (1º) -> Card Benefícios -> Card Ficha Técnica."""
+    ready_qs = proposal.media_assets.filter(
+        asset_type__in=IMAGE_UPLOAD_PRIORITY,
+        status=MediaAssetStatus.READY,
+    )
+    by_type = {a.asset_type: a for a in ready_qs if a.file}
+    ordered: list[MediaAsset] = []
+    for asset_type in IMAGE_UPLOAD_PRIORITY:
+        if asset_type in by_type:
+            ordered.append(by_type[asset_type])
+    return ordered
+
+
+def build_proposal_media_plan(proposal: OptimizationProposal) -> dict[str, Any]:
+    """Monta o plano ordenado de imagens (WHITE_BG_COVER em 1º lugar) e vídeos 9:16 / 1:1 disponíveis."""
+    ordered_images = _get_ordered_ready_images(proposal)
+    ready_videos = list(
+        proposal.media_assets.filter(
+            asset_type__in=VIDEO_ASSET_TYPES,
+            status=MediaAssetStatus.READY,
+        ).order_by("id")
+    )
+    return {
+        "ordered_pictures": [
+            {
+                "position": idx,
+                "asset_id": img.pk,
+                "asset_type": img.asset_type,
+                "label": img.get_asset_type_display(),
+                "url": img.file.url if img.file else "",
+                "external_media_id": img.external_media_id,
+                "dimensions": f"{img.width}x{img.height}",
+            }
+            for idx, img in enumerate(ordered_images, start=1)
+        ],
+        "videos": [
+            {
+                "asset_id": vid.pk,
+                "asset_type": vid.asset_type,
+                "label": vid.get_asset_type_display(),
+                "url": vid.file.url if vid.file else "",
+                "dimensions": f"{vid.width}x{vid.height}",
+                "duration_seconds": (vid.metadata_json or {}).get(
+                    "duration_seconds"
+                ),
+            }
+            for vid in ready_videos
+            if vid.file
+        ],
+    }
 
 
 def build_safe_patch_payload(
     proposal: OptimizationProposal,
     live_item_data: dict[str, Any] | None = None,
+    picture_ids: list[str] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """Monta o payload de atualização aplicando Pre-Flight Check (sold_quantity > 0) e whitelist."""
     preflight_warnings: list[str] = []
@@ -44,6 +110,13 @@ def build_safe_patch_payload(
     if formatted_attributes:
         candidate_payload["attributes"] = formatted_attributes
 
+    if picture_ids:
+        candidate_payload["pictures"] = [
+            {"id": str(pid).strip()}
+            for pid in picture_ids
+            if pid and str(pid).strip()
+        ]
+
     # Regra Inviolável #4: Pre-Flight Check antes de Publicar
     if sold_quantity > 0:
         candidate_payload.pop("title", None)
@@ -55,11 +128,23 @@ def build_safe_patch_payload(
     return sanitized_payload, preflight_warnings
 
 
-def simulate_proposal_patch(proposal: OptimizationProposal) -> dict[str, Any]:
-    """Executa validação e sanitização em modo Dry-Run sem disparar chamadas de escrita externas."""
+def simulate_proposal_patch(
+    proposal: OptimizationProposal,
+    include_media: bool = False,
+) -> dict[str, Any]:
+    """Executa validação, sanitização e media_plan em modo Dry-Run sem disparar chamadas de escrita."""
+    media_plan = build_proposal_media_plan(proposal)
+    sim_pic_ids: list[str] | None = None
+    if include_media and media_plan["ordered_pictures"]:
+        sim_pic_ids = [
+            item["external_media_id"] or f"SIMULATED_ML_PIC_{item['asset_id']}"
+            for item in media_plan["ordered_pictures"]
+        ]
+
     sanitized_payload, preflight_warnings = build_safe_patch_payload(
         proposal=proposal,
         live_item_data=None,
+        picture_ids=sim_pic_ids,
     )
     return {
         "dry_run": True,
@@ -71,12 +156,16 @@ def simulate_proposal_patch(proposal: OptimizationProposal) -> dict[str, Any]:
             getattr(settings, "MARKETPLACE_WRITE_ENABLED", False)
         ),
         "payload": sanitized_payload,
+        "media_plan": media_plan,
         "preflight_warnings": preflight_warnings,
     }
 
 
-def publish_proposal(proposal: OptimizationProposal) -> dict[str, Any]:
-    """Executa Pre-Flight ao vivo e envia o patch sanitizado ao marketplace."""
+def publish_proposal(
+    proposal: OptimizationProposal,
+    include_media: bool = False,
+) -> dict[str, Any]:
+    """Executa Pre-Flight ao vivo, faz upload opcional de imagens e envia o patch sanitizado."""
     if not bool(getattr(settings, "MARKETPLACE_WRITE_ENABLED", False)):
         raise WriteDisabledError(
             "Publicação bloqueada: MARKETPLACE_WRITE_ENABLED=False (Modo Somente Leitura)."
@@ -116,9 +205,25 @@ def publish_proposal(proposal: OptimizationProposal) -> dict[str, Any]:
             update_fields=["sold_quantity", "marketplace_status", "updated_at"]
         )
 
+    uploaded_picture_ids: list[str] = []
+    if include_media:
+        ordered_images = _get_ordered_ready_images(proposal)
+        for img_asset in ordered_images:
+            if not img_asset.external_media_id and img_asset.file:
+                upload_res = adapter.upload_picture(img_asset.file.path)
+                ext_pic_id = str(upload_res.get("id") or "").strip()
+                if ext_pic_id:
+                    img_asset.external_media_id = ext_pic_id
+                    img_asset.save(
+                        update_fields=["external_media_id", "updated_at"]
+                    )
+            if img_asset.external_media_id:
+                uploaded_picture_ids.append(img_asset.external_media_id)
+
     sanitized_payload, preflight_warnings = build_safe_patch_payload(
         proposal=proposal,
         live_item_data=live_item_data,
+        picture_ids=uploaded_picture_ids if uploaded_picture_ids else None,
     )
 
     api_result = adapter.patch_content(
@@ -151,6 +256,7 @@ def publish_proposal(proposal: OptimizationProposal) -> dict[str, Any]:
         "proposal_id": proposal.pk,
         "external_id": listing.external_id,
         "payload": sanitized_payload,
+        "media_plan": build_proposal_media_plan(proposal),
         "preflight_warnings": preflight_warnings,
         "patches_sent_today": patches_today,
         "published_at": now.isoformat(),
