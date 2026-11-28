@@ -62,6 +62,11 @@ class MarketplaceAccount(models.Model):
         "Pausado por Circuit-Breaker",
         default=False,
     )
+    last_error_message = models.TextField(
+        "Última Mensagem de Erro",
+        blank=True,
+        default="",
+    )
     is_active = models.BooleanField(
         "Ativa",
         default=True,
@@ -126,9 +131,11 @@ class MarketplaceAccount(models.Model):
         threshold = timezone.now() + timedelta(seconds=int(margin_seconds))
         return threshold >= self.token_expires_at
 
-    def record_api_error(self) -> None:
+    def record_api_error(self, error_message: str = "") -> None:
         """Incrementa erros consecutivos e aciona o circuit-breaker ao atingir 3 falhas."""
         self.consecutive_errors += 1
+        if error_message:
+            self.last_error_message = str(error_message)[:1000]
         if self.consecutive_errors >= self.CIRCUIT_BREAKER_THRESHOLD:
             self.is_paused_by_circuit_breaker = True
         if self.pk is not None:
@@ -136,19 +143,22 @@ class MarketplaceAccount(models.Model):
                 update_fields=[
                     "consecutive_errors",
                     "is_paused_by_circuit_breaker",
+                    "last_error_message",
                     "updated_at",
                 ]
             )
 
     def reset_circuit_breaker(self) -> None:
-        """Zera a contagem de erros consecutivos e reativa a conta do circuit-breaker."""
+        """Zera a contagem de erros consecutivos, limpa último erro e reativa a conta."""
         self.consecutive_errors = 0
         self.is_paused_by_circuit_breaker = False
+        self.last_error_message = ""
         if self.pk is not None:
             self.save(
                 update_fields=[
                     "consecutive_errors",
                     "is_paused_by_circuit_breaker",
+                    "last_error_message",
                     "updated_at",
                 ]
             )

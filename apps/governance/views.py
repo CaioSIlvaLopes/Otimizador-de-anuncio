@@ -1,4 +1,4 @@
-"""Views do Painel Operacional Zero-Terminal (Dark Mode): Login, Fila, Catálogo, Propostas e Estúdio de Mídia."""
+"""Views do Painel Operacional Zero-Terminal e Zero-Admin (Dark Mode)."""
 import json
 import uuid
 from functools import wraps
@@ -11,7 +11,7 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -31,7 +31,14 @@ from apps.catalog.models import (
 )
 from apps.catalog.services.publisher import publish_proposal, simulate_proposal_patch
 from apps.catalog.services.rollback import rollback_listing_to_baseline
-from apps.governance.models import DailyQuotaLog
+from apps.catalog.services.watcher import sync_account_listings
+from apps.governance.defaults import DEFAULT_PROMPTS
+from apps.governance.models import (
+    AgentNameChoices,
+    DailyQuotaLog,
+    PromptChannelChoices,
+    PromptConfig,
+)
 from apps.marketplaces.exceptions import (
     CircuitBreakerOpenError,
     DailyPatchQuotaExceededError,
@@ -46,7 +53,9 @@ from apps.media_studio.services.pipeline import (
 )
 
 
-def dashboard_staff_required(view_func: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+def dashboard_staff_required(
+    view_func: Callable[..., HttpResponse],
+) -> Callable[..., HttpResponse]:
     """Garante que apenas usuários staff autenticados acessem o painel, redirecionando para /dashboard/login/."""
 
     @wraps(view_func)
@@ -83,6 +92,21 @@ def _save_uploaded_source_image(uploaded_file: Any) -> tuple[str, str]:
     abs_path = str(Path(settings.MEDIA_ROOT) / saved_rel_path)
     media_url = default_storage.url(saved_rel_path)
     return abs_path, media_url
+
+
+def _parse_forbidden_terms_lines(raw_text: str) -> list[str]:
+    """Converte textarea (1 termo por linha) em lista JSON limpa sem linhas vazias ou duplicatas."""
+    cleaned: list[str] = []
+    seen_lower: set[str] = set()
+    for line in (raw_text or "").splitlines():
+        term = line.strip()
+        if not term:
+            continue
+        key = term.lower()
+        if key not in seen_lower:
+            seen_lower.add(key)
+            cleaned.append(term)
+    return cleaned
 
 
 def _extract_edited_attributes_from_post(
@@ -184,7 +208,11 @@ def dashboard_login(request: HttpRequest) -> HttpResponse:
     if request.user.is_authenticated and request.user.is_staff:
         return redirect("dashboard:queue")
 
-    next_url = request.GET.get("next") or request.POST.get("next") or reverse("dashboard:queue")
+    next_url = (
+        request.GET.get("next")
+        or request.POST.get("next")
+        or reverse("dashboard:queue")
+    )
     error_message = ""
 
     if request.method == "POST":
@@ -196,7 +224,9 @@ def dashboard_login(request: HttpRequest) -> HttpResponse:
             if not str(next_url).startswith("/"):
                 next_url = reverse("dashboard:queue")
             return HttpResponseRedirect(next_url)
-        error_message = "Credenciais inválidas ou usuário sem permissão de operador (staff)."
+        error_message = (
+            "Credenciais inválidas ou usuário sem permissão de operador (staff)."
+        )
 
     return render(
         request,
@@ -312,7 +342,9 @@ def catalog_list(request: HttpRequest) -> HttpResponse:
             if not thumb_url:
                 pics = baseline.raw_item_json.get("pictures") or []
                 if isinstance(pics, list) and pics and isinstance(pics[0], dict):
-                    thumb_url = str(pics[0].get("secure_url") or pics[0].get("url") or "")
+                    thumb_url = str(
+                        pics[0].get("secure_url") or pics[0].get("url") or ""
+                    )
         listing_rows.append(
             {
                 "listing": item,
@@ -393,7 +425,11 @@ def catalog_create_listing(request: HttpRequest) -> HttpResponse:
         if uploaded_img:
             local_img_abs, local_img_url = _save_uploaded_source_image(uploaded_img)
 
-        pictures_list = [{"url": local_img_url, "secure_url": local_img_url}] if local_img_url else []
+        pictures_list = (
+            [{"url": local_img_url, "secure_url": local_img_url}]
+            if local_img_url
+            else []
+        )
         raw_item_json: dict[str, Any] = {
             "id": external_id,
             "title": original_title,
@@ -830,59 +866,432 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
     return render(request, "dashboard/proposal_detail.html", context)
 
 
+# ==============================================================================
+# TAREFA 1 (ITEM 25): CONTAS & CONEXÕES ZERO-ADMIN (/dashboard/accounts/)
+# ==============================================================================
 @dashboard_staff_required
 @require_GET
-def dashboard_accounts_stub(request: HttpRequest) -> HttpResponse:
-    """Stub limpo para Contas & Conexões (Item 25)."""
-    return render(
-        request,
-        "dashboard/stub_section.html",
-        {
-            **_base_dashboard_context(active_nav="accounts"),
-            "section_title": "Contas & Conexões (OAuth, Cotas e Circuit-Breaker)",
-            "section_subtitle": "Em breve — Item 25 (Painel de Gestão Zero-Admin)",
-            "section_description": (
-                "Esta seção permitirá gerenciar contas do Mercado Livre, Shopee e TikTok Shop, "
-                "monitorar validade de tokens OAuth, resetar o circuit-breaker e disparar o Watcher "
-                "manualmente sem precisar abrir o Django Admin."
-            ),
-        },
-    )
+def accounts_list(request: HttpRequest) -> HttpResponse:
+    """Lista todas as MarketplaceAccounts sem expor tokens descriptografados ou brutos."""
+    quota_today = DailyQuotaLog.get_today()
+    accounts_qs = MarketplaceAccount.objects.all().order_by("name")
+
+    account_rows: list[dict[str, Any]] = []
+    for acc in accounts_qs:
+        has_token = bool(acc.encrypted_access_token)
+        is_expiring = acc.is_token_expiring_soon() if has_token else True
+        account_rows.append(
+            {
+                "id": acc.pk,
+                "name": acc.name,
+                "channel": acc.channel,
+                "channel_display": acc.get_channel_display(),
+                "seller_id": acc.seller_id,
+                "has_oauth_token": has_token,
+                "token_is_valid": has_token and not is_expiring,
+                "token_expires_at": acc.token_expires_at,
+                "patches_today": quota_today.get_account_patches_count(acc),
+                "max_daily_patches": acc.max_daily_patches,
+                "consecutive_errors": acc.consecutive_errors,
+                "is_paused_by_circuit_breaker": acc.is_paused_by_circuit_breaker,
+                "last_error_message": acc.last_error_message,
+                "is_active": acc.is_active,
+            }
+        )
+
+    context = {
+        **_base_dashboard_context(active_nav="accounts"),
+        "account_rows": account_rows,
+        "channel_choices": ChannelChoices.choices,
+    }
+    return render(request, "dashboard/accounts.html", context)
 
 
 @dashboard_staff_required
-@require_GET
-def dashboard_prompts_stub(request: HttpRequest) -> HttpResponse:
-    """Stub limpo para Prompts & Blocklist (Item 25)."""
-    return render(
-        request,
-        "dashboard/stub_section.html",
-        {
-            **_base_dashboard_context(active_nav="prompts"),
-            "section_title": "Prompts dos 4 Sub-Agentes & Blocklist",
-            "section_subtitle": "Em breve — Item 25 (Painel de Gestão Zero-Admin)",
-            "section_description": (
-                "Esta seção permitirá editar e versionar os prompts de sistema (EXTRACTOR, ATTRIBUTES, "
-                "SEO_COPY, AUDITOR) e gerenciar a blocklist de termos proibidos diretamente no painel."
-            ),
-        },
+@require_POST
+def account_create(request: HttpRequest) -> HttpResponse:
+    """Cria uma nova MarketplaceAccount direto pelo painel web."""
+    name = request.POST.get("name", "").strip()
+    channel = request.POST.get("channel", ChannelChoices.MERCADO_LIVRE).strip()
+    raw_max = request.POST.get("max_daily_patches", "30").strip()
+    max_daily_patches = int(raw_max) if raw_max.isdigit() and int(raw_max) > 0 else 30
+
+    if not name:
+        messages.error(request, "O nome da loja é obrigatório.")
+        return redirect("dashboard:accounts_list")
+
+    valid_channels = {c for c, _ in ChannelChoices.choices}
+    if channel not in valid_channels:
+        channel = ChannelChoices.MERCADO_LIVRE
+
+    acc = MarketplaceAccount.objects.create(
+        name=name[:120],
+        channel=channel,
+        max_daily_patches=max_daily_patches,
+        is_active=True,
     )
+    messages.success(
+        request,
+        f"Conta '{acc.name}' ({acc.get_channel_display()}) criada com teto de {acc.max_daily_patches} patches/dia.",
+    )
+    return redirect("dashboard:accounts_list")
 
 
 @dashboard_staff_required
-@require_GET
-def dashboard_quotas_stub(request: HttpRequest) -> HttpResponse:
-    """Stub limpo para Cotas & Saúde do Sistema (Item 25)."""
-    return render(
+@require_POST
+def account_update(request: HttpRequest, account_id: int) -> HttpResponse:
+    """Atualiza nome, max_daily_patches e is_active de uma MarketplaceAccount."""
+    acc = get_object_or_404(MarketplaceAccount, pk=account_id)
+    name = request.POST.get("name", "").strip()
+    raw_max = request.POST.get("max_daily_patches", "").strip()
+    is_active = request.POST.get("is_active") in ("on", "true", "1")
+
+    if name:
+        acc.name = name[:120]
+    if raw_max.isdigit() and int(raw_max) > 0:
+        acc.max_daily_patches = int(raw_max)
+    acc.is_active = is_active
+    acc.save(update_fields=["name", "max_daily_patches", "is_active", "updated_at"])
+
+    messages.success(
         request,
-        "dashboard/stub_section.html",
-        {
-            **_base_dashboard_context(active_nav="quotas"),
-            "section_title": "Cotas Diárias, Tokens LLM & Saúde do Sistema",
-            "section_subtitle": "Em breve — Item 25 (Painel de Gestão Zero-Admin)",
-            "section_description": (
-                "Esta seção exibirá o histórico diário de consumo de tokens do Gemini 2.5 Flash, "
-                "jobs do Estúdio de Mídia (queue_media) e patches enviados por loja."
-            ),
-        },
+        f"Configurações da conta '{acc.name}' atualizadas com sucesso.",
     )
+    return redirect("dashboard:accounts_list")
+
+
+@dashboard_staff_required
+@require_POST
+def account_reset_breaker(request: HttpRequest, account_id: int) -> HttpResponse:
+    """Reseta o circuit-breaker, zera consecutive_errors e limpa o último erro da conta."""
+    acc = get_object_or_404(MarketplaceAccount, pk=account_id)
+    acc.reset_circuit_breaker()
+    messages.success(
+        request,
+        f"Circuit-Breaker da conta '{acc.name}' resetado com sucesso (0 erros consecutivos).",
+    )
+    return redirect("dashboard:accounts_list")
+
+
+@dashboard_staff_required
+@require_POST
+def account_run_watcher(request: HttpRequest, account_id: int) -> HttpResponse:
+    """Dispara o Watcher manualmente para uma loja direto pelo navegador."""
+    acc = get_object_or_404(MarketplaceAccount, pk=account_id)
+    if not acc.seller_id:
+        messages.warning(
+            request,
+            f"A conta '{acc.name}' ainda não possui Seller ID / OAuth conectado. Conecte o OAuth antes de rodar o Watcher.",
+        )
+        return redirect("dashboard:accounts_list")
+
+    summary = sync_account_listings(account=acc, limit=10)
+    if summary.get("errors"):
+        err_text = "; ".join(str(e) for e in summary["errors"])
+        messages.warning(
+            request,
+            f"Watcher executado para '{acc.name}' com avisos: {summary['detected']} novo(s), "
+            f"{summary['updated_existing']} atualizado(s). Erros: {err_text}",
+        )
+    else:
+        messages.success(
+            request,
+            f"Watcher concluído para '{acc.name}': {summary['detected']} anúncio(s) novo(s) capturado(s) e "
+            f"{summary['updated_existing']} existente(s) sincronizado(s).",
+        )
+    return redirect("dashboard:accounts_list")
+
+
+# ==============================================================================
+# TAREFA 2 (ITEM 25): PROMPTS & BLOCKLIST ZERO-ADMIN (/dashboard/prompts/)
+# ==============================================================================
+@dashboard_staff_required
+@require_GET
+def prompts_list(request: HttpRequest) -> HttpResponse:
+    """Lista e filtra todos os PromptConfigs por sub-agente e canal."""
+    prompts_qs = PromptConfig.objects.all().order_by("agent_name", "channel", "-version")
+
+    selected_agent = request.GET.get("agent_name", "").strip()
+    selected_channel = request.GET.get("channel", "").strip()
+
+    if selected_agent:
+        prompts_qs = prompts_qs.filter(agent_name=selected_agent)
+    if selected_channel:
+        prompts_qs = prompts_qs.filter(channel=selected_channel)
+
+    context = {
+        **_base_dashboard_context(active_nav="prompts"),
+        "prompts": prompts_qs,
+        "agent_choices": AgentNameChoices.choices,
+        "channel_choices": PromptChannelChoices.choices,
+        "selected_agent": selected_agent,
+        "selected_channel": selected_channel,
+    }
+    return render(request, "dashboard/prompts.html", context)
+
+
+@dashboard_staff_required
+@require_POST
+def prompts_seed_defaults(request: HttpRequest) -> HttpResponse:
+    """Garante de forma idempotente os 4 prompts padrão sem sobrescrever customizações existentes."""
+    created_count = 0
+    for item in DEFAULT_PROMPTS:
+        exists = PromptConfig.objects.filter(
+            agent_name=item["agent_name"],
+            channel=item["channel"],
+        ).exists()
+        if not exists:
+            PromptConfig.objects.create(
+                agent_name=item["agent_name"],
+                channel=item["channel"],
+                version=item["version"],
+                system_prompt=item["system_prompt"],
+                forbidden_terms=item["forbidden_terms"],
+                is_active=True,
+            )
+            created_count += 1
+
+    messages.success(
+        request,
+        f"Verificação de prompts padrão concluída: {created_count} configuração(ões) padrão adicionada(s).",
+    )
+    return redirect("dashboard:prompts_list")
+
+
+@dashboard_staff_required
+@require_http_methods(["GET", "POST"])
+def prompt_create_or_edit(
+    request: HttpRequest,
+    prompt_id: int | None = None,
+) -> HttpResponse:
+    """Cria ou edita um PromptConfig convertendo forbidden_terms de 1 termo por linha para JSON."""
+    prompt_obj = (
+        get_object_or_404(PromptConfig, pk=prompt_id)
+        if prompt_id is not None
+        else None
+    )
+
+    if request.method == "POST":
+        agent_name = request.POST.get(
+            "agent_name",
+            prompt_obj.agent_name if prompt_obj else AgentNameChoices.SEO_COPY,
+        ).strip()
+        channel = request.POST.get(
+            "channel",
+            prompt_obj.channel if prompt_obj else PromptChannelChoices.ALL,
+        ).strip()
+        raw_version = request.POST.get(
+            "version",
+            str(prompt_obj.version if prompt_obj else 1),
+        ).strip()
+        version = int(raw_version) if raw_version.isdigit() and int(raw_version) > 0 else 1
+        system_prompt = request.POST.get("system_prompt", "").strip()
+        raw_forbidden = request.POST.get("forbidden_terms_text", "")
+        forbidden_list = _parse_forbidden_terms_lines(raw_forbidden)
+        is_active = request.POST.get("is_active") in ("on", "true", "1")
+
+        if not system_prompt:
+            messages.error(request, "O campo System Prompt não pode ficar vazio.")
+        else:
+            if prompt_obj is None:
+                prompt_obj = PromptConfig.objects.create(
+                    agent_name=agent_name,
+                    channel=channel,
+                    version=version,
+                    system_prompt=system_prompt,
+                    forbidden_terms=forbidden_list,
+                    is_active=is_active,
+                )
+                messages.success(
+                    request,
+                    f"Prompt {prompt_obj.agent_name} [{prompt_obj.channel}] v{prompt_obj.version} criado com sucesso!",
+                )
+            else:
+                prompt_obj.agent_name = agent_name
+                prompt_obj.channel = channel
+                prompt_obj.version = version
+                prompt_obj.system_prompt = system_prompt
+                prompt_obj.forbidden_terms = forbidden_list
+                prompt_obj.is_active = is_active
+                prompt_obj.save()
+                messages.success(
+                    request,
+                    f"Prompt {prompt_obj.agent_name} [{prompt_obj.channel}] v{prompt_obj.version} atualizado com sucesso!",
+                )
+            return redirect("dashboard:prompts_list")
+
+    forbidden_terms_text = ""
+    if prompt_obj and isinstance(prompt_obj.forbidden_terms, list):
+        forbidden_terms_text = "\n".join(
+            str(t) for t in prompt_obj.forbidden_terms if str(t).strip()
+        )
+
+    context = {
+        **_base_dashboard_context(active_nav="prompts"),
+        "prompt_obj": prompt_obj,
+        "agent_choices": AgentNameChoices.choices,
+        "channel_choices": PromptChannelChoices.choices,
+        "forbidden_terms_text": forbidden_terms_text,
+    }
+    return render(request, "dashboard/prompt_edit.html", context)
+
+
+@dashboard_staff_required
+@require_POST
+def prompt_clone_version(request: HttpRequest, prompt_id: int) -> HttpResponse:
+    """Duplica um PromptConfig incrementando version + 1 e mantendo a versão anterior como histórico."""
+    source = get_object_or_404(PromptConfig, pk=prompt_id)
+    max_ver = (
+        PromptConfig.objects.filter(
+            agent_name=source.agent_name,
+            channel=source.channel,
+        ).aggregate(Max("version"))["version__max"]
+        or source.version
+    )
+    new_version = int(max_ver) + 1
+
+    cloned = PromptConfig.objects.create(
+        agent_name=source.agent_name,
+        channel=source.channel,
+        version=new_version,
+        system_prompt=source.system_prompt,
+        forbidden_terms=list(source.forbidden_terms)
+        if isinstance(source.forbidden_terms, list)
+        else [],
+        is_active=True,
+    )
+    messages.success(
+        request,
+        f"Nova versão v{cloned.version} criada a partir da v{source.version}.",
+    )
+    return redirect("dashboard:prompt_edit", prompt_id=cloned.pk)
+
+
+@dashboard_staff_required
+@require_POST
+def prompt_toggle_active(request: HttpRequest, prompt_id: int) -> HttpResponse:
+    """Alterna o status is_active de um PromptConfig."""
+    prompt_obj = get_object_or_404(PromptConfig, pk=prompt_id)
+    prompt_obj.is_active = not prompt_obj.is_active
+    prompt_obj.save(update_fields=["is_active", "updated_at"])
+    state_str = "ATIVADO" if prompt_obj.is_active else "DESATIVADO"
+    messages.info(
+        request,
+        f"Prompt {prompt_obj.agent_name} [{prompt_obj.channel}] v{prompt_obj.version} {state_str}.",
+    )
+    return redirect("dashboard:prompts_list")
+
+
+# ==============================================================================
+# TAREFA 3 (ITEM 25): COTAS & SAÚDE DO SISTEMA ZERO-ADMIN (/dashboard/quotas/)
+# ==============================================================================
+@dashboard_staff_required
+@require_GET
+def quotas_dashboard(request: HttpRequest) -> HttpResponse:
+    """Exibe consumo diário de tokens LLM, histórico de 14 dias, flags seguras e falhas recentes."""
+    today_log = DailyQuotaLog.get_today()
+    daily_limit = max(1, int(getattr(settings, "DAILY_LLM_TOKEN_LIMIT", 500000)))
+    tokens_today = today_log.total_llm_tokens
+    usage_percent = min(100, int(round((tokens_today / float(daily_limit)) * 100)))
+    is_budget_critical = usage_percent > 80
+
+    accounts_by_id = {
+        str(acc.pk): acc.name for acc in MarketplaceAccount.objects.all()
+    }
+    patches_map = (
+        today_log.patches_sent_by_account
+        if isinstance(today_log.patches_sent_by_account, dict)
+        else {}
+    )
+    patches_by_account_list: list[dict[str, Any]] = []
+    total_patches_today = 0
+    for acc_id_str, count_val in patches_map.items():
+        c = int(count_val or 0)
+        total_patches_today += c
+        patches_by_account_list.append(
+            {
+                "account_id": acc_id_str,
+                "account_name": accounts_by_id.get(acc_id_str, f"Conta #{acc_id_str}"),
+                "count": c,
+            }
+        )
+
+    history_rows: list[dict[str, Any]] = []
+    for log_item in DailyQuotaLog.objects.all().order_by("-date")[:14]:
+        item_patches_map = (
+            log_item.patches_sent_by_account
+            if isinstance(log_item.patches_sent_by_account, dict)
+            else {}
+        )
+        item_patches_total = sum(int(v or 0) for v in item_patches_map.values())
+        history_rows.append(
+            {
+                "log": log_item,
+                "total_tokens": log_item.total_llm_tokens,
+                "total_patches": item_patches_total,
+            }
+        )
+
+    # Flags de ambiente estritamente seguras (NUNCA inclui GEMINI_API_KEY, FERNET_KEY ou SECRET_KEY)
+    safe_env_config = [
+        {
+            "key": "MARKETPLACE_WRITE_ENABLED",
+            "value": str(bool(getattr(settings, "MARKETPLACE_WRITE_ENABLED", False))),
+            "is_warning": not bool(getattr(settings, "MARKETPLACE_WRITE_ENABLED", False)),
+        },
+        {
+            "key": "GEMINI_MODEL",
+            "value": str(getattr(settings, "GEMINI_MODEL", "gemini-2.5-flash")),
+            "is_warning": False,
+        },
+        {
+            "key": "DAILY_LLM_TOKEN_LIMIT",
+            "value": f"{daily_limit} tokens/dia",
+            "is_warning": False,
+        },
+        {
+            "key": "REMBG_MODEL_NAME",
+            "value": str(getattr(settings, "REMBG_MODEL_NAME", "u2netp")),
+            "is_warning": False,
+        },
+        {
+            "key": "TTS_VOICE",
+            "value": str(getattr(settings, "TTS_VOICE", "pt-BR-FranciscaNeural")),
+            "is_warning": False,
+        },
+        {
+            "key": "PUBLISH_JITTER_RANGE",
+            "value": (
+                f"{getattr(settings, 'PUBLISH_JITTER_MIN_SECONDS', 45)}s – "
+                f"{getattr(settings, 'PUBLISH_JITTER_MAX_SECONDS', 150)}s"
+            ),
+            "is_warning": False,
+        },
+    ]
+
+    failed_proposals = list(
+        OptimizationProposal.objects.select_related("listing")
+        .filter(Q(status=ProposalStatus.FAILED) | ~Q(error_message=""))
+        .order_by("-updated_at")[:10]
+    )
+    failed_listings = list(
+        Listing.objects.select_related("account")
+        .filter(status=ListingStatus.FAILED)
+        .order_by("-updated_at")[:10]
+    )
+
+    context = {
+        **_base_dashboard_context(active_nav="quotas"),
+        "today_log": today_log,
+        "daily_limit": daily_limit,
+        "tokens_today": tokens_today,
+        "usage_percent": usage_percent,
+        "is_budget_critical": is_budget_critical,
+        "total_patches_today": total_patches_today,
+        "patches_by_account_list": patches_by_account_list,
+        "history_rows": history_rows,
+        "safe_env_config": safe_env_config,
+        "failed_proposals": failed_proposals,
+        "failed_listings": failed_listings,
+    }
+    return render(request, "dashboard/quotas.html", context)

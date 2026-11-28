@@ -1,18 +1,26 @@
-"""Rotas do Painel Operacional Zero-Terminal (/dashboard/)."""
+"""Rotas do Painel Operacional e de Gestão Zero-Admin (/dashboard/)."""
 from django.urls import path
 
 from .views import (
+    account_create,
+    account_reset_breaker,
+    account_run_watcher,
+    account_update,
+    accounts_list,
     catalog_create_listing,
     catalog_list,
     catalog_optimize_listing,
-    dashboard_accounts_stub,
     dashboard_login,
     dashboard_logout,
-    dashboard_prompts_stub,
     dashboard_queue,
-    dashboard_quotas_stub,
+    prompt_clone_version,
+    prompt_create_or_edit,
+    prompt_toggle_active,
+    prompts_list,
+    prompts_seed_defaults,
     proposal_detail,
     proposal_generate_images,
+    quotas_dashboard,
 )
 
 app_name = "dashboard"
@@ -21,6 +29,7 @@ urlpatterns = [
     path("", dashboard_queue, name="queue"),
     path("login/", dashboard_login, name="login"),
     path("logout/", dashboard_logout, name="logout"),
+    # Catálogo & Laboratório de Produtos (Item 24)
     path("catalog/", catalog_list, name="catalog_list"),
     path("catalog/new/", catalog_create_listing, name="catalog_new"),
     path(
@@ -28,13 +37,57 @@ urlpatterns = [
         catalog_optimize_listing,
         name="catalog_optimize",
     ),
+    # Revisão de Propostas e Estúdio de Mídia (Itens 11, 19, 24)
     path("proposals/<int:proposal_id>/", proposal_detail, name="proposal_detail"),
     path(
         "proposals/<int:proposal_id>/generate-images/",
         proposal_generate_images,
         name="proposal_generate_images",
     ),
-    path("accounts/", dashboard_accounts_stub, name="accounts_stub"),
-    path("prompts/", dashboard_prompts_stub, name="prompts_stub"),
-    path("quotas/", dashboard_quotas_stub, name="quotas_stub"),
+    # Contas & Conexões Zero-Admin (Item 25)
+    path("accounts/", accounts_list, name="accounts_list"),
+    path("accounts/", accounts_list, name="accounts_stub"),
+    path("accounts/new/", account_create, name="account_create"),
+    path(
+        "accounts/<int:account_id>/update/",
+        account_update,
+        name="account_update",
+    ),
+    path(
+        "accounts/<int:account_id>/reset-breaker/",
+        account_reset_breaker,
+        name="account_reset_breaker",
+    ),
+    path(
+        "accounts/<int:account_id>/run-watcher/",
+        account_run_watcher,
+        name="account_run_watcher",
+    ),
+    # Prompts & Blocklist Zero-Admin (Item 25)
+    path("prompts/", prompts_list, name="prompts_list"),
+    path("prompts/", prompts_list, name="prompts_stub"),
+    path(
+        "prompts/seed-defaults/",
+        prompts_seed_defaults,
+        name="prompts_seed_defaults",
+    ),
+    path("prompts/new/", prompt_create_or_edit, name="prompt_new"),
+    path(
+        "prompts/<int:prompt_id>/edit/",
+        prompt_create_or_edit,
+        name="prompt_edit",
+    ),
+    path(
+        "prompts/<int:prompt_id>/clone/",
+        prompt_clone_version,
+        name="prompt_clone",
+    ),
+    path(
+        "prompts/<int:prompt_id>/toggle/",
+        prompt_toggle_active,
+        name="prompt_toggle",
+    ),
+    # Cotas & Saúde do Sistema Zero-Admin (Item 25)
+    path("quotas/", quotas_dashboard, name="quotas_dashboard"),
+    path("quotas/", quotas_dashboard, name="quotas_stub"),
 ]

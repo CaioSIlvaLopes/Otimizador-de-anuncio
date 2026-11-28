@@ -1,0 +1,179 @@
+{% extends "dashboard/base.html" %}
+
+{% block title %}Cotas &amp; Saúde do Sistema — Catalog Engine{% endblock %}
+
+{% block content %}
+<section class="proposal-header">
+  <div class="proposal-header__top">
+    <div>
+      <h1 style="margin: 0; font-size: 1.35rem;">Cotas Diárias, Tokens LLM &amp; Saúde do Sistema</h1>
+      <div class="kpi-card__sub">
+        Monitoramento em tempo real do orçamento diário do Gemini 2.5 Flash, jobs da fila <code>queue_media</code>, patches enviados e diagnóstico de falhas.
+      </div>
+    </div>
+  </div>
+
+  <!-- BARRA DE PROGRESSO DO ORÇAMENTO LLM DE HOJE -->
+  <div style="margin-top: 1rem;">
+    <div class="diff-field__header">
+      <span class="diff-field__label">
+        Consumo de Tokens LLM Hoje ({{ today_log.date|date:"d/m/Y" }}):
+        <strong>{{ tokens_today }} / {{ daily_limit }} tokens ({{ usage_percent }}%)</strong>
+      </span>
+      {% if is_budget_critical %}
+      <span class="badge badge--orange">Alerta: Acima de 80% do Orçamento Diário</span>
+      {% else %}
+      <span class="badge badge--blue">Orçamento Diário Saudável</span>
+      {% endif %}
+    </div>
+    <div class="progress-bar" role="progressbar" aria-valuenow="{{ usage_percent }}" aria-valuemin="0" aria-valuemax="100">
+      <div
+        class="progress-bar__fill {% if is_budget_critical %}progress-bar__fill--orange{% else %}progress-bar__fill--blue{% endif %}"
+        style="width: {{ usage_percent }}%;"
+      ></div>
+    </div>
+  </div>
+</section>
+
+<section class="kpi-grid" aria-label="KPIs de Consumo Hoje">
+  <div class="kpi-card">
+    <span class="kpi-card__label">Chamadas LLM (Hoje)</span>
+    <div class="kpi-card__value kpi-card__value--blue">{{ today_log.llm_calls_count }}</div>
+    <div class="kpi-card__sub">Requisições ao Gemini</div>
+  </div>
+
+  <div class="kpi-card">
+    <span class="kpi-card__label">Tokens Input (Prompt)</span>
+    <div class="kpi-card__value">{{ today_log.llm_tokens_input }}</div>
+    <div class="kpi-card__sub">Contexto + Fotos enviadas</div>
+  </div>
+
+  <div class="kpi-card">
+    <span class="kpi-card__label">Tokens Output (JSON)</span>
+    <div class="kpi-card__value">{{ today_log.llm_tokens_output }}</div>
+    <div class="kpi-card__sub">Structured Outputs gerados</div>
+  </div>
+
+  <div class="kpi-card">
+    <span class="kpi-card__label">Jobs de Mídia (Hoje)</span>
+    <div class="kpi-card__value kpi-card__value--blue">{{ today_log.media_jobs_run }}</div>
+    <div class="kpi-card__sub">Execuções na queue_media</div>
+  </div>
+
+  <div class="kpi-card">
+    <span class="kpi-card__label">Patches Enviados (Hoje)</span>
+    <div class="kpi-card__value {% if total_patches_today > 0 %}kpi-card__value--blue{% endif %}">
+      {{ total_patches_today }}
+    </div>
+    <div class="kpi-card__sub">
+      {% for item in patches_by_account_list %}
+        {{ item.account_name }}: {{ item.count }}{% if not forloop.last %} | {% endif %}
+      {% empty %}
+        Nenhum patch enviado hoje
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<div class="diff-grid">
+  <!-- HISTÓRICO RECENTE (ÚLTIMOS 14 DIAS) -->
+  <section class="diff-column" aria-label="Histórico de Cotas Diárias">
+    <h2 class="diff-column__heading">
+      <span>Histórico de Consumo (Últimos 14 Dias)</span>
+      <span class="badge badge--blue">{{ history_rows|length }} registro(s)</span>
+    </h2>
+
+    <div class="queue-panel">
+      <table class="queue-table">
+        <thead>
+          <tr>
+            <th class="queue-table__th">Data</th>
+            <th class="queue-table__th">Chamadas IA</th>
+            <th class="queue-table__th">Tokens Totais</th>
+            <th class="queue-table__th">Jobs Mídia</th>
+            <th class="queue-table__th">Patches</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in history_rows %}
+          <tr class="queue-table__row">
+            <td class="queue-table__td"><strong>{{ row.log.date|date:"d/m/Y" }}</strong></td>
+            <td class="queue-table__td">{{ row.log.llm_calls_count }}</td>
+            <td class="queue-table__td">{{ row.total_tokens }}</td>
+            <td class="queue-table__td">{{ row.log.media_jobs_run }}</td>
+            <td class="queue-table__td">{{ row.total_patches }}</td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td class="queue-table__td" colspan="5">Nenhum registro histórico encontrado.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- CONFIGURAÇÃO ATIVA & DIAGNÓSTICO DE FALHAS -->
+  <section class="diff-column" aria-label="Configuração Ativa e Falhas">
+    <h2 class="diff-column__heading">
+      <span>Configuração Operacional Ativa (Sem Segredos)</span>
+      <span class="badge badge--blue">Somente Leitura</span>
+    </h2>
+
+    <div class="attr-list" style="margin-bottom: 1.5rem;">
+      {% for cfg in safe_env_config %}
+      <div class="attr-row">
+        <div class="attr-row__name">{{ cfg.key }}</div>
+        <div>
+          <span class="badge {% if cfg.is_warning %}badge--orange{% else %}badge--blue{% endif %}">
+            {{ cfg.value }}
+          </span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <h2 class="diff-column__heading">
+      <span>Últimas Falhas Operacionais</span>
+      <span class="badge {% if failed_proposals or failed_listings %}badge--orange{% else %}badge--blue{% endif %}">
+        {{ failed_proposals|length|add:failed_listings|length }} falha(s)
+      </span>
+    </h2>
+
+    <div class="attr-list">
+      {% for fp in failed_proposals %}
+      <div class="auditor-box" style="margin-bottom: 0.5rem; padding: 0.75rem 1rem;">
+        <div class="diff-field__header">
+          <strong style="color: #f97316;">
+            Proposta #{{ fp.pk }} ({{ fp.listing.external_id }}) — {{ fp.get_status_display }}
+          </strong>
+          <a href="{% url 'dashboard:proposal_detail' fp.pk %}" class="btn btn--outline-blue">
+            Abrir Proposta
+          </a>
+        </div>
+        <div style="font-size: 0.825rem;">{{ fp.error_message|default:"Sem mensagem de erro detalhada." }}</div>
+      </div>
+      {% endfor %}
+
+      {% for fl in failed_listings %}
+      <div class="auditor-box" style="margin-bottom: 0.5rem; padding: 0.75rem 1rem;">
+        <div class="diff-field__header">
+          <strong style="color: #f97316;">
+            Anúncio {{ fl.external_id }} ({{ fl.account.name }}) — Status: FAILED
+          </strong>
+          <a href="{% url 'dashboard:catalog_list' %}?q={{ fl.external_id }}" class="btn btn--outline-blue">
+            Ver no Catálogo
+          </a>
+        </div>
+      </div>
+      {% endfor %}
+
+      {% if not failed_proposals and not failed_listings %}
+      <div class="diff-field__readonly-box">
+        Nenhuma falha operacional registrada nos anúncios ou propostas recentes.
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

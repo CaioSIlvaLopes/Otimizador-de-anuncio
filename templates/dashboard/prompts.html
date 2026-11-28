@@ -1,0 +1,141 @@
+{% extends "dashboard/base.html" %}
+
+{% block title %}Prompts &amp; Blocklist — Catalog Engine{% endblock %}
+
+{% block content %}
+<section class="proposal-header">
+  <div class="proposal-header__top">
+    <div>
+      <h1 style="margin: 0; font-size: 1.35rem;">Prompts dos 4 Sub-Agentes &amp; Blocklist</h1>
+      <div class="kpi-card__sub">
+        Gerencie e versione as instruções de sistema (EXTRACTOR, ATTRIBUTES, SEO_COPY, AUDITOR) e a lista de termos proibidos por canal.
+      </div>
+    </div>
+    <div class="action-bar__group">
+      <form method="post" action="{% url 'dashboard:prompts_seed_defaults' %}" style="display: inline;">
+        {% csrf_token %}
+        <button
+          type="submit"
+          class="btn btn--outline-blue"
+          data-loading-text="Verificando Padrões..."
+        >
+          Garantir Prompts Padrão
+        </button>
+      </form>
+      <a href="{% url 'dashboard:prompt_new' %}" class="btn btn--primary">
+        + Novo Prompt / Versão
+      </a>
+    </div>
+  </div>
+</section>
+
+<section class="filter-bar" aria-label="Filtros de Prompts">
+  <form method="get" class="filter-bar__form">
+    <div class="filter-bar__group">
+      <label class="filter-bar__label" for="id-filter-agent">Sub-Agente</label>
+      <select id="id-filter-agent" name="agent_name" class="filter-bar__select">
+        <option value="">Todos os sub-agentes</option>
+        {% for code, label in agent_choices %}
+        <option value="{{ code }}" {% if selected_agent == code %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="filter-bar__group">
+      <label class="filter-bar__label" for="id-filter-prompt-channel">Canal</label>
+      <select id="id-filter-prompt-channel" name="channel" class="filter-bar__select">
+        <option value="">Todos os canais</option>
+        {% for code, label in channel_choices %}
+        <option value="{{ code }}" {% if selected_channel == code %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div>
+      <button type="submit" class="btn btn--primary">Filtrar</button>
+      <a href="{% url 'dashboard:prompts_list' %}" class="btn btn--outline-blue">Limpar</a>
+    </div>
+  </form>
+</section>
+
+<section class="queue-panel">
+  <table class="queue-table">
+    <thead>
+      <tr>
+        <th class="queue-table__th">Sub-Agente</th>
+        <th class="queue-table__th">Canal</th>
+        <th class="queue-table__th">Versão / Status</th>
+        <th class="queue-table__th">Blocklist</th>
+        <th class="queue-table__th">Resumo do System Prompt</th>
+        <th class="queue-table__th">Atualizado</th>
+        <th class="queue-table__th">Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in prompts %}
+      <tr class="queue-table__row">
+        <td class="queue-table__td">
+          <strong>{{ p.get_agent_name_display }}</strong>
+          <div class="queue-table__title-orig">{{ p.agent_name }}</div>
+        </td>
+        <td class="queue-table__td">
+          <span class="badge badge--blue">{{ p.get_channel_display }}</span>
+        </td>
+        <td class="queue-table__td">
+          <strong>v{{ p.version }}</strong>
+          {% if p.is_active %}
+          <span class="badge badge--blue" style="margin-left: 0.35rem;">Ativo</span>
+          {% else %}
+          <span class="badge badge--orange" style="margin-left: 0.35rem;">Inativo</span>
+          {% endif %}
+        </td>
+        <td class="queue-table__td">
+          {% if p.forbidden_terms %}
+          <span class="badge badge--orange">{{ p.forbidden_terms|length }} termo(s)</span>
+          {% else %}
+          <span class="kpi-card__sub">0 termos</span>
+          {% endif %}
+        </td>
+        <td class="queue-table__td" style="max-width: 420px;">
+          <div class="queue-table__title-orig" style="white-space: pre-wrap;">{{ p.system_prompt|truncatechars:160 }}</div>
+        </td>
+        <td class="queue-table__td">
+          <span class="kpi-card__sub">{{ p.updated_at|date:"d/m/Y H:i" }}</span>
+        </td>
+        <td class="queue-table__td">
+          <div class="action-bar__group">
+            <a href="{% url 'dashboard:prompt_edit' p.pk %}" class="btn btn--primary">
+              Editar
+            </a>
+
+            <form method="post" action="{% url 'dashboard:prompt_clone' p.pk %}" style="display: inline;">
+              {% csrf_token %}
+              <button
+                type="submit"
+                class="btn btn--outline-blue"
+                data-loading-text="Clonando..."
+              >
+                Duplicar (v{{ p.version|add:1 }})
+              </button>
+            </form>
+
+            <form method="post" action="{% url 'dashboard:prompt_toggle' p.pk %}" style="display: inline;">
+              {% csrf_token %}
+              <button type="submit" class="btn btn--outline-orange">
+                {% if p.is_active %}Desativar{% else %}Ativar{% endif %}
+              </button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td class="queue-table__td" colspan="7">
+          Nenhum prompt encontrado. Clique em <strong>Garantir Prompts Padrão</strong> para popular os 4 sub-agentes iniciais.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

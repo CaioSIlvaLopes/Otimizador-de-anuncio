@@ -1,0 +1,134 @@
+{% extends "dashboard/base.html" %}
+
+{% block title %}{% if prompt_obj %}Editar Prompt #{{ prompt_obj.pk }}{% else %}Novo Prompt{% endif %} — Catalog Engine{% endblock %}
+
+{% block content %}
+<section class="proposal-header">
+  <div class="proposal-header__top">
+    <div>
+      <h1 style="margin: 0; font-size: 1.35rem;">
+        {% if prompt_obj %}
+        Editar Prompt — {{ prompt_obj.get_agent_name_display }} [{{ prompt_obj.channel }}] v{{ prompt_obj.version }}
+        {% else %}
+        Criar Nova Configuração de Prompt
+        {% endif %}
+      </h1>
+      <div class="kpi-card__sub">
+        O motor seleciona automaticamente a maior versão ativa específica do canal (com fallback para <code>ALL</code>).
+      </div>
+    </div>
+    <div class="action-bar__group">
+      {% if prompt_obj %}
+      <form method="post" action="{% url 'dashboard:prompt_clone' prompt_obj.pk %}" style="display: inline;">
+        {% csrf_token %}
+        <button type="submit" class="btn btn--outline-blue" data-loading-text="Duplicando...">
+          Duplicar como Nova Versão
+        </button>
+      </form>
+      {% endif %}
+      <a href="{% url 'dashboard:prompts_list' %}" class="btn btn--outline-blue">&larr; Voltar aos Prompts</a>
+    </div>
+  </div>
+</section>
+
+<section class="diff-column diff-column--proposal">
+  <form method="post">
+    {% csrf_token %}
+
+    <div class="kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+      <div class="diff-field">
+        <div class="diff-field__header">
+          <label class="diff-field__label" for="id-agent-name">Sub-Agente</label>
+        </div>
+        <select id="id-agent-name" name="agent_name" class="filter-bar__select">
+          {% for code, label in agent_choices %}
+          <option value="{{ code }}" {% if prompt_obj and prompt_obj.agent_name == code %}selected{% endif %}>
+            {{ label }} ({{ code }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="diff-field">
+        <div class="diff-field__header">
+          <label class="diff-field__label" for="id-channel">Canal Alvo</label>
+        </div>
+        <select id="id-channel" name="channel" class="filter-bar__select">
+          {% for code, label in channel_choices %}
+          <option value="{{ code }}" {% if prompt_obj and prompt_obj.channel == code %}selected{% endif %}>
+            {{ label }} ({{ code }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="diff-field">
+        <div class="diff-field__header">
+          <label class="diff-field__label" for="id-version">Versão</label>
+        </div>
+        <input
+          type="number"
+          id="id-version"
+          name="version"
+          value="{{ prompt_obj.version|default:1 }}"
+          min="1"
+          class="form-control"
+          required
+        >
+      </div>
+
+      <div class="diff-field">
+        <div class="diff-field__header">
+          <span class="diff-field__label">Estado da Versão</span>
+        </div>
+        <label class="checkbox-row">
+          <input
+            type="checkbox"
+            name="is_active"
+            value="1"
+            {% if not prompt_obj or prompt_obj.is_active %}checked{% endif %}
+          >
+          <span>Versão Ativa</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="diff-field">
+      <div class="diff-field__header">
+        <label class="diff-field__label" for="id-system-prompt">
+          System Prompt (Instruções Estritas para o Gemini 2.5 Flash) *
+        </label>
+      </div>
+      <textarea
+        id="id-system-prompt"
+        name="system_prompt"
+        class="form-control form-control--textarea form-control--monospace"
+        style="min-height: 280px;"
+        required
+      >{{ prompt_obj.system_prompt|default:"" }}</textarea>
+    </div>
+
+    <div class="diff-field">
+      <div class="diff-field__header">
+        <label class="diff-field__label" for="id-forbidden-terms-text">
+          Termos Proibidos / Blocklist (1 termo ou padrão por linha — verificado pela trava determinística do Auditor)
+        </label>
+      </div>
+      <textarea
+        id="id-forbidden-terms-text"
+        name="forbidden_terms_text"
+        class="form-control form-control--textarea form-control--monospace"
+        style="min-height: 180px;"
+        placeholder="frete grátis&#10;promoção&#10;envio imediato&#10;whatsapp"
+      >{{ forbidden_terms_text }}</textarea>
+    </div>
+
+    <div class="action-bar__group">
+      <button type="submit" class="btn btn--primary" data-loading-text="Salvando Prompt...">
+        Salvar Configuração de Prompt
+      </button>
+      <a href="{% url 'dashboard:prompts_list' %}" class="btn btn--outline-blue">Cancelar</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

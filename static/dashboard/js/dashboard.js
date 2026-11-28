@@ -84,4 +84,17 @@ document.addEventListener("DOMContentLoaded", function () {
       dryRunPanel.style.display = isHidden ? "block" : "none";
     });
   }
+
+  // 6. Toggle genérico para caixas inline ([data-toggle-target])
+  const toggleButtons = document.querySelectorAll("[data-toggle-target]");
+  toggleButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const targetId = btn.getAttribute("data-toggle-target");
+      const targetEl = targetId ? document.getElementById(targetId) : null;
+      if (targetEl) {
+        const isHidden = targetEl.style.display === "none";
+        targetEl.style.display = isHidden ? "block" : "none";
+      }
+    });
+  });
 });

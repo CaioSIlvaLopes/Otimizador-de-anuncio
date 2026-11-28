@@ -102,7 +102,7 @@ O processamento é estritamente isolado em **duas filas** para que tarefas pesad
 ---
 
 ## 9. Status Atual de Execução (Sincronizado com `ROADMAP.md`)
-* **Progresso:** **18 de 28 itens concluídos (~64%)** — Fases 0 (exceto Item 3 externo), 1, 2, 3 (exceto Item 14 que depende do Item 3), 4 completa (Itens 15 a 19) e Item 24 (Painel Operacional Zero-Terminal) concluídos.
-* **Testes Automatizados:** **54 testes passando** (`python manage.py test`).
+* **Progresso:** **19 de 28 itens concluídos (~68%)** — Fases 0 (exceto Item 3 externo), 1, 2, 3 (exceto Item 14 que depende do Item 3), 4 completa (Itens 15 a 19) e Itens 24 e 25 (Painel Operacional Zero-Terminal e Gestão Zero-Admin) concluídos.
+* **Testes Automatizados:** **58 testes passando** (`python manage.py test`).
 * **Trava Global:** `MARKETPLACE_WRITE_ENABLED=False` ativa por padrão.
-* **Próxima Etapa:** Item 25 (Painel de Gestão Zero-Admin para Contas, Prompts e Cotas) e evolução visual/vídeo (Itens 26 a 28).
+* **Próxima Etapa:** Evolução visual da Capa e Cards (Item 26), acabamento dos Vídeos (Item 27) e calibragem dos Sub-Agentes de IA (Item 28).

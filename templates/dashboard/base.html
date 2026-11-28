@@ -62,21 +62,21 @@
           </a>
 
           <a
-            href="{% url 'dashboard:accounts_stub' %}"
+            href="{% url 'dashboard:accounts_list' %}"
             class="sidebar__link {% if active_nav == 'accounts' %}sidebar__link--active{% endif %}"
           >
             <span>Contas &amp; Conexões</span>
           </a>
 
           <a
-            href="{% url 'dashboard:prompts_stub' %}"
+            href="{% url 'dashboard:prompts_list' %}"
             class="sidebar__link {% if active_nav == 'prompts' %}sidebar__link--active{% endif %}"
           >
             <span>Prompts &amp; Blocklist</span>
           </a>
 
           <a
-            href="{% url 'dashboard:quotas_stub' %}"
+            href="{% url 'dashboard:quotas_dashboard' %}"
             class="sidebar__link {% if active_nav == 'quotas' %}sidebar__link--active{% endif %}"
           >
             <span>Cotas &amp; Sistema</span>

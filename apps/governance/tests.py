@@ -422,3 +422,222 @@ class GovernanceTests(TestCase):
         mock_gen_images.assert_called_once()
         called_kwargs = mock_gen_images.call_args.kwargs
         self.assertIsNotNone(called_kwargs["source_image_path"])
+
+    @override_settings(FERNET_KEY="Y2hhdmUtZmVybmV0LWRlLXRlc3RlLTMyLWJ5dGVzLXY=")
+    def test_zero_admin_accounts_crud_breaker_reset_and_token_secrecy(self) -> None:
+        """/dashboard/accounts/ deve criar/editar conta, resetar breaker e nunca vazar tokens no HTML."""
+        from cryptography.fernet import Fernet
+
+        valid_fernet = Fernet.generate_key().decode("utf-8")
+        with override_settings(FERNET_KEY=valid_fernet):
+            User = get_user_model()
+            staff_user = User.objects.create_superuser(
+                username="acc_operator",
+                email="acc@example.com",
+                password="password123",
+            )
+            self.client.force_login(staff_user)
+
+            # 1. Criar nova conta via POST
+            create_res = self.client.post(
+                reverse("dashboard:account_create"),
+                {
+                    "name": "ML Loja Zero-Admin",
+                    "channel": ChannelChoices.MERCADO_LIVRE,
+                    "max_daily_patches": "45",
+                },
+            )
+            self.assertEqual(create_res.status_code, 302)
+            acc = MarketplaceAccount.objects.get(name="ML Loja Zero-Admin")
+            self.assertEqual(acc.max_daily_patches, 45)
+
+            # Define tokens secretos e simula circuit-breaker aberto
+            secret_access = "APP_USR_ULTRA_SECRET_ACCESS_TOKEN_99999"
+            secret_refresh = "TG_ULTRA_SECRET_REFRESH_TOKEN_88888"
+            acc.set_tokens(
+                access_token=secret_access,
+                refresh_token=secret_refresh,
+                expires_in_seconds=21600,
+            )
+            acc.record_api_error("Erro HTTP 503 simulado")
+            acc.record_api_error("Erro HTTP 503 simulado")
+            acc.record_api_error("Erro HTTP 503 simulado")
+            acc.refresh_from_db()
+            self.assertTrue(acc.is_paused_by_circuit_breaker)
+            self.assertEqual(acc.consecutive_errors, 3)
+
+            # 2. Listagem nunca deve expor os tokens descriptografados ou criptografados
+            list_res = self.client.get(reverse("dashboard:accounts_list"))
+            self.assertEqual(list_res.status_code, 200)
+            self.assertContains(list_res, "ML Loja Zero-Admin")
+            self.assertContains(list_res, "Circuit-Breaker ABERTO")
+            self.assertNotContains(list_res, secret_access)
+            self.assertNotContains(list_res, secret_refresh)
+            self.assertNotContains(list_res, acc.encrypted_access_token)
+
+            # 3. Atualizar max_daily_patches
+            upd_res = self.client.post(
+                reverse("dashboard:account_update", args=[acc.pk]),
+                {
+                    "name": "ML Loja Zero-Admin Editada",
+                    "max_daily_patches": "80",
+                    "is_active": "1",
+                },
+            )
+            self.assertEqual(upd_res.status_code, 302)
+            acc.refresh_from_db()
+            self.assertEqual(acc.name, "ML Loja Zero-Admin Editada")
+            self.assertEqual(acc.max_daily_patches, 80)
+
+            # 4. Resetar Circuit-Breaker
+            reset_res = self.client.post(
+                reverse("dashboard:account_reset_breaker", args=[acc.pk])
+            )
+            self.assertEqual(reset_res.status_code, 302)
+            acc.refresh_from_db()
+            self.assertEqual(acc.consecutive_errors, 0)
+            self.assertFalse(acc.is_paused_by_circuit_breaker)
+            self.assertEqual(acc.last_error_message, "")
+
+    @patch("apps.governance.views.sync_account_listings")
+    def test_zero_admin_account_run_watcher_endpoint(
+        self,
+        mock_sync_watcher: MagicMock,
+    ) -> None:
+        """POST /dashboard/accounts/<id>/run-watcher/ deve disparar sync_account_listings e exibir feedback."""
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="watcher_op",
+            email="watcher@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        acc = MarketplaceAccount.objects.create(
+            name="ML Watcher Manual",
+            channel=ChannelChoices.MERCADO_LIVRE,
+            seller_id="SELLER_777",
+        )
+        mock_sync_watcher.return_value = {
+            "detected": 3,
+            "updated_existing": 2,
+            "skipped": 0,
+            "errors": [],
+        }
+
+        res = self.client.post(
+            reverse("dashboard:account_run_watcher", args=[acc.pk]),
+            follow=True,
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "3 anúncio(s) novo(s) capturado(s)")
+        mock_sync_watcher.assert_called_once_with(account=acc, limit=10)
+
+    def test_zero_admin_prompts_crud_clone_version_and_toggle(self) -> None:
+        """/dashboard/prompts/ deve converter forbidden_terms linha a linha para JSON, clonar v+1 e alternar ativo."""
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="prompt_op",
+            email="prompt@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        create_res = self.client.post(
+            reverse("dashboard:prompt_new"),
+            {
+                "agent_name": AgentNameChoices.SEO_COPY,
+                "channel": PromptChannelChoices.MERCADO_LIVRE,
+                "version": "1",
+                "is_active": "1",
+                "system_prompt": "Instruções SEO v1",
+                "forbidden_terms_text": "frete grátis\n\n  promoção  \nFRETE GRÁTIS\nwhatsapp\n",
+            },
+        )
+        self.assertEqual(create_res.status_code, 302)
+        p_v1 = PromptConfig.objects.get(
+            agent_name=AgentNameChoices.SEO_COPY,
+            channel=PromptChannelChoices.MERCADO_LIVRE,
+            version=1,
+        )
+        self.assertEqual(
+            p_v1.forbidden_terms,
+            ["frete grátis", "promoção", "whatsapp"],
+        )
+
+        # Clonar versão (deve criar v2)
+        clone_res = self.client.post(
+            reverse("dashboard:prompt_clone", args=[p_v1.pk])
+        )
+        self.assertEqual(clone_res.status_code, 302)
+        p_v2 = PromptConfig.objects.get(
+            agent_name=AgentNameChoices.SEO_COPY,
+            channel=PromptChannelChoices.MERCADO_LIVRE,
+            version=2,
+        )
+        self.assertEqual(p_v2.system_prompt, "Instruções SEO v1")
+        self.assertTrue(p_v2.is_active)
+
+        # Toggle ativo/inativo
+        toggle_res = self.client.post(
+            reverse("dashboard:prompt_toggle", args=[p_v2.pk])
+        )
+        self.assertEqual(toggle_res.status_code, 302)
+        p_v2.refresh_from_db()
+        self.assertFalse(p_v2.is_active)
+
+    @override_settings(
+        GEMINI_API_KEY="AIzaSy_SUPER_SECRET_GEMINI_KEY_NEVER_LEAK",
+        FERNET_KEY="FERNET_SUPER_SECRET_KEY_NEVER_LEAK_12345",
+        DAILY_LLM_TOKEN_LIMIT=100000,
+    )
+    def test_zero_admin_quotas_dashboard_displays_kpis_failures_and_hides_secrets(
+        self,
+    ) -> None:
+        """/dashboard/quotas/ deve exibir consumo, falhas recentes e jamais expor GEMINI_API_KEY ou FERNET_KEY."""
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="quota_op",
+            email="quota@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        today_log = DailyQuotaLog.get_today()
+        today_log.record_llm_usage(input_tokens=12000, output_tokens=3000)
+        today_log.record_media_job(count=2)
+
+        acc = MarketplaceAccount.objects.create(
+            name="ML Falha Teste",
+            channel=ChannelChoices.MERCADO_LIVRE,
+            seller_id="999",
+        )
+        failed_listing = Listing.objects.create(
+            account=acc,
+            external_id="MLB_FAIL_999",
+            original_title="Anúncio Com Falha",
+            status=ListingStatus.FAILED,
+        )
+        snap = ListingSnapshot.objects.create(
+            listing=failed_listing,
+            raw_item_json={"id": "MLB_FAIL_999"},
+            raw_description_json={},
+            category_attributes_json=[],
+            is_baseline=True,
+        )
+        OptimizationProposal.objects.create(
+            listing=failed_listing,
+            baseline_snapshot=snap,
+            proposed_title="Título Falhou",
+            proposed_description="",
+            status=ProposalStatus.FAILED,
+            error_message="Timeout simulado na API Gemini",
+        )
+
+        res = self.client.get(reverse("dashboard:quotas_dashboard"))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "15000")
+        self.assertContains(res, "MLB_FAIL_999")
+        self.assertContains(res, "Timeout simulado na API Gemini")
+        self.assertNotContains(res, "AIzaSy_SUPER_SECRET_GEMINI_KEY_NEVER_LEAK")
+        self.assertNotContains(res, "FERNET_SUPER_SECRET_KEY_NEVER_LEAK_12345")

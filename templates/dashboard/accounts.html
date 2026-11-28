@@ -1,0 +1,231 @@
+{% extends "dashboard/base.html" %}
+
+{% block title %}Contas &amp; Conexões — Catalog Engine{% endblock %}
+
+{% block content %}
+<section class="proposal-header">
+  <div class="proposal-header__top">
+    <div>
+      <h1 style="margin: 0; font-size: 1.35rem;">Contas &amp; Conexões (Cofre OAuth, Cotas e Circuit-Breaker)</h1>
+      <div class="kpi-card__sub">
+        Gerencie suas lojas conectadas, autorize OAuth2, dispare o Watcher manualmente e monitore o Circuit-Breaker sem expor nenhum token em texto plano.
+      </div>
+    </div>
+    <div>
+      <button
+        type="button"
+        class="btn btn--primary"
+        data-toggle-target="id-new-account-box"
+      >
+        + Nova Conta de Marketplace
+      </button>
+    </div>
+  </div>
+</section>
+
+<!-- FORMULÁRIO EXPANSÍVEL: NOVA CONTA -->
+<section id="id-new-account-box" class="filter-bar" style="display: none;" aria-label="Cadastrar Nova Conta">
+  <h2 style="margin: 0 0 0.85rem; font-size: 1rem;">Cadastrar Nova Loja</h2>
+  <form method="post" action="{% url 'dashboard:account_create' %}" class="filter-bar__form">
+    {% csrf_token %}
+    <div class="filter-bar__group">
+      <label class="filter-bar__label" for="id-new-acc-name">Nome / Apelido da Loja *</label>
+      <input
+        type="text"
+        id="id-new-acc-name"
+        name="name"
+        placeholder="Ex: ML Principal PJ"
+        class="form-control"
+        required
+      >
+    </div>
+
+    <div class="filter-bar__group">
+      <label class="filter-bar__label" for="id-new-acc-channel">Canal</label>
+      <select id="id-new-acc-channel" name="channel" class="filter-bar__select">
+        {% for code, label in channel_choices %}
+        <option value="{{ code }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="filter-bar__group">
+      <label class="filter-bar__label" for="id-new-acc-max">Teto Diário de Patches</label>
+      <input
+        type="number"
+        id="id-new-acc-max"
+        name="max_daily_patches"
+        value="30"
+        min="1"
+        max="1000"
+        class="form-control"
+        required
+      >
+    </div>
+
+    <div>
+      <button type="submit" class="btn btn--primary" data-loading-text="Criando Conta...">
+        Salvar Nova Conta
+      </button>
+    </div>
+  </form>
+</section>
+
+<section class="account-grid">
+  {% for acc in account_rows %}
+  <article class="account-card {% if acc.is_paused_by_circuit_breaker %}account-card--paused{% endif %}">
+    <div class="account-card__header">
+      <div>
+        <h2 class="account-card__title">{{ acc.name }}</h2>
+        <div class="kpi-card__sub">
+          Canal: <strong>{{ acc.channel_display }}</strong> |
+          Seller ID: <strong>{{ acc.seller_id|default:"Não conectado" }}</strong>
+        </div>
+      </div>
+      <div class="proposal-header__meta">
+        {% if acc.is_active %}
+        <span class="badge badge--blue">Loja Ativa</span>
+        {% else %}
+        <span class="badge badge--orange">Loja Inativa</span>
+        {% endif %}
+
+        {% if acc.is_paused_by_circuit_breaker %}
+        <span class="badge badge--orange">
+          Circuit-Breaker ABERTO ({{ acc.consecutive_errors }} erros)
+        </span>
+        {% else %}
+        <span class="badge badge--blue">
+          Circuit-Breaker OK ({{ acc.consecutive_errors }} erros)
+        </span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="account-card__metrics">
+      <div class="account-card__metric-item">
+        <span class="kpi-card__label">Status OAuth (Cofre Fernet)</span>
+        {% if acc.has_oauth_token %}
+          {% if acc.token_is_valid %}
+          <span class="badge badge--blue">
+            Conectado (expira {{ acc.token_expires_at|date:"d/m H:i"|default:"Auto-Refresh" }})
+          </span>
+          {% else %}
+          <span class="badge badge--orange">Token Expirado (Auto-Refresh na próxima chamada)</span>
+          {% endif %}
+        {% else %}
+          <span class="badge badge--orange">Aguardando Autorização OAuth</span>
+        {% endif %}
+      </div>
+
+      <div class="account-card__metric-item">
+        <span class="kpi-card__label">Cota Diária de Patches (Hoje)</span>
+        <strong style="font-size: 1.05rem;">
+          {{ acc.patches_today }} / {{ acc.max_daily_patches }} patches
+        </strong>
+      </div>
+    </div>
+
+    {% if acc.last_error_message %}
+    <div class="auditor-box" style="margin: 0.75rem 0; padding: 0.75rem 1rem;">
+      <strong style="color: #f97316; font-size: 0.8rem;">Último Erro Registrado:</strong>
+      <div style="font-size: 0.825rem; margin-top: 0.25rem;">{{ acc.last_error_message }}</div>
+    </div>
+    {% endif %}
+
+    <div class="account-card__actions">
+      <div class="action-bar__group">
+        {% if acc.channel == "MERCADO_LIVRE" %}
+        <a
+          href="{% url 'accounts_vault:ml_connect' %}?account_id={{ acc.id }}"
+          class="btn btn--primary"
+        >
+          {% if acc.has_oauth_token %}Reconectar OAuth ML{% else %}Conectar OAuth ML{% endif %}
+        </a>
+        {% endif %}
+
+        <form method="post" action="{% url 'dashboard:account_run_watcher' acc.id %}" style="display: inline;">
+          {% csrf_token %}
+          <button
+            type="submit"
+            class="btn btn--outline-blue"
+            data-loading-text="Sincronizando Watcher..."
+          >
+            Rodar Watcher Agora
+          </button>
+        </form>
+
+        <button
+          type="button"
+          class="btn btn--outline-blue"
+          data-toggle-target="id-edit-acc-{{ acc.id }}"
+        >
+          Editar Configurações
+        </button>
+      </div>
+
+      {% if acc.is_paused_by_circuit_breaker or acc.consecutive_errors > 0 or acc.last_error_message %}
+      <form method="post" action="{% url 'dashboard:account_reset_breaker' acc.id %}" style="display: inline;">
+        {% csrf_token %}
+        <button
+          type="submit"
+          class="btn btn--orange"
+          data-loading-text="Resetando..."
+        >
+          Resetar Circuit-Breaker
+        </button>
+      </form>
+      {% endif %}
+    </div>
+
+    <!-- EDIÇÃO INLINE DE CONFIGURAÇÕES DA CONTA -->
+    <div id="id-edit-acc-{{ acc.id }}" class="inline-editor" style="display: none;">
+      <form method="post" action="{% url 'dashboard:account_update' acc.id %}" class="filter-bar__form">
+        {% csrf_token %}
+        <div class="filter-bar__group">
+          <label class="filter-bar__label" for="id-acc-name-{{ acc.id }}">Nome da Loja</label>
+          <input
+            type="text"
+            id="id-acc-name-{{ acc.id }}"
+            name="name"
+            value="{{ acc.name }}"
+            class="form-control"
+            required
+          >
+        </div>
+
+        <div class="filter-bar__group">
+          <label class="filter-bar__label" for="id-acc-max-{{ acc.id }}">Teto Diário de Patches</label>
+          <input
+            type="number"
+            id="id-acc-max-{{ acc.id }}"
+            name="max_daily_patches"
+            value="{{ acc.max_daily_patches }}"
+            min="1"
+            max="1000"
+            class="form-control"
+            required
+          >
+        </div>
+
+        <div class="filter-bar__group">
+          <label class="checkbox-row" style="margin-top: 1.25rem;">
+            <input type="checkbox" name="is_active" value="1" {% if acc.is_active %}checked{% endif %}>
+            <span>Conta Ativa no Watcher</span>
+          </label>
+        </div>
+
+        <div>
+          <button type="submit" class="btn btn--primary" data-loading-text="Salvando...">
+            Salvar Alterações
+          </button>
+        </div>
+      </form>
+    </div>
+  </article>
+  {% empty %}
+  <div class="diff-column">
+    Nenhuma conta cadastrada. Clique em <strong>+ Nova Conta de Marketplace</strong> acima para cadastrar sua primeira loja.
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}
