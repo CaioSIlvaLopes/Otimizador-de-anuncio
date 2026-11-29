@@ -2096,6 +2096,187 @@ code {
 }
 
 /* ==========================================================================
+   Block: bulk-bar, word-diff & shortcuts-modal (Item 31 — Paleta MP072)
+   ========================================================================== */
+.bulk-bar {
+  display: none;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.25rem;
+  border-radius: 20px;
+  background: linear-gradient(180deg, var(--surface-4) 0%, var(--surface-3) 100%);
+  border: 1px solid var(--mp-burning-flame);
+  box-shadow: var(--shadow-level-4);
+}
+
+.bulk-bar--visible {
+  display: flex;
+}
+
+.bulk-bar__info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.bulk-checkbox {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--mp-burning-flame);
+  cursor: pointer;
+}
+
+.word-diff {
+  background-color: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  padding: 1.2rem 1.35rem;
+  margin-bottom: 1.35rem;
+  box-shadow: var(--shadow-level-2);
+}
+
+.word-diff__header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-bottom: 0.9rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.word-diff__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.word-diff__body {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+.word-diff__block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.word-diff__box {
+  background-color: var(--surface-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 0.9rem 1.05rem;
+  font-size: 0.88rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  box-shadow: var(--shadow-inset-well);
+}
+
+.diff__seg {
+  border-radius: 4px;
+}
+
+/* Adicionado: Burning Flame #FFB162 (Zero verde, zero roxo) */
+.diff__seg--add {
+  background-color: rgba(255, 177, 98, 0.22);
+  color: var(--text-primary);
+  border-bottom: 2px solid #FFB162;
+  font-weight: 700;
+  padding: 0.05rem 0.18rem;
+}
+
+/* Removido: Truffle Trouble #A35139 com tachado */
+.diff__seg--del {
+  background-color: rgba(163, 81, 57, 0.25);
+  color: var(--text-secondary);
+  text-decoration: line-through;
+  text-decoration-color: #A35139;
+  padding: 0.05rem 0.18rem;
+}
+
+.diff__seg--equal {
+  color: var(--text-primary);
+}
+
+/* Modal de Atalhos de Teclado (Level 5) */
+.shortcuts-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background-color: rgba(16, 23, 32, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+}
+
+.shortcuts-modal__card {
+  width: 100%;
+  max-width: 540px;
+  padding: 1.5rem 1.65rem;
+}
+
+.shortcuts-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.85rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.shortcuts-modal__title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.shortcuts-modal__grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.shortcuts-modal__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background-color: var(--surface-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 0.6rem 0.9rem;
+  font-size: 0.85rem;
+  box-shadow: var(--shadow-inset-well);
+}
+
+.shortcuts-modal__key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  padding: 0.2rem 0.55rem;
+  border-radius: 8px;
+  background-color: var(--surface-3);
+  color: var(--mp-burning-flame);
+  border: 1px solid var(--mp-burning-flame);
+  font-weight: 800;
+  font-size: 0.78rem;
+  box-shadow: var(--shadow-level-1);
+}
+
+[data-theme="light"] .shortcuts-modal__key {
+  color: var(--mp-blue-fantastic);
+  border-color: var(--mp-blue-fantastic);
+}
+
+/* ==========================================================================
    Breakpoints Responsivos (Mobile-First -> Tablet 768px -> Desktop 1024px)
    ========================================================================== */
 @media (min-width: 768px) {
@@ -2149,6 +2330,18 @@ code {
   }
 
   .storefront-sim__header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .bulk-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .word-diff__header {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;

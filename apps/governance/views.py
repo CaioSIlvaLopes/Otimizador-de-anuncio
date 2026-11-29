@@ -15,6 +15,7 @@ from django.db.models import Max, Q
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from apps.accounts_vault.models import ChannelChoices, MarketplaceAccount
@@ -32,6 +33,11 @@ from apps.catalog.models import (
     OptimizationProposal,
     ProposalStatus,
 )
+from apps.catalog.services.importer import (
+    build_sample_import_csv,
+    import_listings_from_csv,
+    import_listings_from_photos,
+)
 from apps.catalog.services.publisher import publish_proposal, simulate_proposal_patch
 from apps.catalog.services.rollback import rollback_listing_to_baseline
 from apps.catalog.services.watcher import sync_account_listings
@@ -42,6 +48,7 @@ from apps.governance.models import (
     PromptChannelChoices,
     PromptConfig,
 )
+from apps.governance.services.diff import build_word_diff
 from apps.marketplaces.autosuggest import extract_seed_query, fetch_ml_autosuggest
 from apps.marketplaces.exceptions import (
     CircuitBreakerOpenError,
@@ -554,6 +561,278 @@ def catalog_optimize_listing(request: HttpRequest, listing_id: int) -> HttpRespo
 
 @dashboard_staff_required
 @require_POST
+def proposals_bulk_action(request: HttpRequest) -> HttpResponse:
+    """Executa ações em lote na Fila de Revisão (aprovar, aprovar seguras >= 90, rejeitar, gerar mídia)."""
+    raw_ids = request.POST.getlist("proposal_ids")
+    proposal_ids = [int(x) for x in raw_ids if str(x).strip().isdigit()]
+    bulk_action = (
+        request.POST.get("bulk_action")
+        or request.POST.get("action")
+        or ""
+    ).strip()
+
+    if not proposal_ids:
+        messages.warning(
+            request,
+            "Selecione ao menos uma proposta na tabela para executar uma ação em lote.",
+        )
+        return redirect("dashboard:queue")
+
+    proposals = list(
+        OptimizationProposal.objects.select_related(
+            "listing",
+            "baseline_snapshot",
+        ).filter(pk__in=proposal_ids)
+    )
+    now_iso = timezone.now().isoformat()
+    reviewer_name = request.user.username or "staff"
+
+    if bulk_action == "approve_selected":
+        approved_count = 0
+        for prop in proposals:
+            if prop.status == ProposalStatus.PUBLISHED:
+                continue
+            prop.status = ProposalStatus.APPROVED
+            prop.media_assets_json = {
+                **(prop.media_assets_json or {}),
+                "reviewed_by": reviewer_name,
+                "reviewed_at": now_iso,
+            }
+            prop.save(update_fields=["status", "media_assets_json", "updated_at"])
+            approved_count += 1
+        messages.success(
+            request,
+            f"Ação em lote concluída: {approved_count} proposta(s) marcada(s) como APROVADA(S).",
+        )
+
+    elif bulk_action == "approve_safe_90":
+        approved_count = 0
+        skipped_count = 0
+        for prop in proposals:
+            warnings_list = (
+                prop.auditor_warnings
+                if isinstance(prop.auditor_warnings, list)
+                else []
+            )
+            is_safe = (
+                prop.status != ProposalStatus.PUBLISHED
+                and int(prop.confidence_score or 0) >= 90
+                and len(warnings_list) == 0
+            )
+            if is_safe:
+                prop.status = ProposalStatus.APPROVED
+                prop.media_assets_json = {
+                    **(prop.media_assets_json or {}),
+                    "reviewed_by": reviewer_name,
+                    "reviewed_at": now_iso,
+                }
+                prop.save(update_fields=["status", "media_assets_json", "updated_at"])
+                approved_count += 1
+            else:
+                skipped_count += 1
+        messages.success(
+            request,
+            f"Aprovação Segura (Nota >= 90 e 0 alertas): {approved_count} aprovada(s), "
+            f"{skipped_count} pulada(s) por terem alertas ou nota < 90.",
+        )
+
+    elif bulk_action == "reject_selected":
+        rejected_count = 0
+        for prop in proposals:
+            if prop.status == ProposalStatus.PUBLISHED:
+                continue
+            prop.status = ProposalStatus.REJECTED
+            prop.media_assets_json = {
+                **(prop.media_assets_json or {}),
+                "reviewed_by": reviewer_name,
+                "reviewed_at": now_iso,
+            }
+            prop.save(update_fields=["status", "media_assets_json", "updated_at"])
+            rejected_count += 1
+        messages.warning(
+            request,
+            f"Ação em lote concluída: {rejected_count} proposta(s) marcada(s) como REJEITADA(S).",
+        )
+
+    elif bulk_action == "generate_images_selected":
+        generated_count = 0
+        failed_count = 0
+        for prop in proposals:
+            try:
+                generate_images_for_proposal(
+                    proposal=prop,
+                    use_sample_image=True,
+                )
+                generated_count += 1
+            except Exception:
+                failed_count += 1
+        messages.success(
+            request,
+            f"Estúdio de Mídia em Lote: {generated_count} gerada(s) com sucesso, {failed_count} falha(s).",
+        )
+
+    else:
+        messages.warning(request, "Ação em lote inválida ou não selecionada.")
+
+    return redirect("dashboard:queue")
+
+
+@dashboard_staff_required
+@require_POST
+def catalog_bulk_action(request: HttpRequest) -> HttpResponse:
+    """Executa otimização com IA em lote para múltiplos Listings selecionados no Catálogo."""
+    raw_ids = request.POST.getlist("listing_ids")
+    listing_ids = [int(x) for x in raw_ids if str(x).strip().isdigit()]
+    bulk_action = (
+        request.POST.get("bulk_action")
+        or request.POST.get("action")
+        or "optimize_selected"
+    ).strip()
+
+    if not listing_ids:
+        messages.warning(
+            request,
+            "Selecione ao menos um produto no catálogo para executar a otimização em lote.",
+        )
+        return redirect("dashboard:catalog_list")
+
+    listings = list(
+        Listing.objects.select_related("account").filter(pk__in=listing_ids)
+    )
+
+    if bulk_action == "optimize_selected":
+        success_count = 0
+        failed_count = 0
+        for item in listings:
+            try:
+                item.status = ListingStatus.PROCESSING
+                item.save(update_fields=["status", "updated_at"])
+                OptimizationPipelineService.run_for_listing(listing=item)
+                success_count += 1
+            except Exception:
+                item.status = ListingStatus.FAILED
+                item.save(update_fields=["status", "updated_at"])
+                failed_count += 1
+        messages.success(
+            request,
+            f"Otimização IA em Lote concluída: {success_count} anúncio(s) otimizado(s), {failed_count} falha(s).",
+        )
+    else:
+        messages.warning(request, "Ação em lote do catálogo não reconhecida.")
+
+    return redirect("dashboard:catalog_list")
+
+
+@dashboard_staff_required
+@require_GET
+def catalog_import_sample_csv(request: HttpRequest) -> HttpResponse:
+    """Fornece download do arquivo modelo_importacao_produtos.csv (UTF-8 com BOM)."""
+    csv_bytes = build_sample_import_csv()
+    response = HttpResponse(csv_bytes, content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = (
+        'attachment; filename="modelo_importacao_produtos.csv"'
+    )
+    return response
+
+
+@dashboard_staff_required
+@require_http_methods(["GET", "POST"])
+def catalog_import_listings(request: HttpRequest) -> HttpResponse:
+    """Tela e processamento de importação em lote via Planilha CSV + Fotos ou Pasta de Fotos."""
+    if not MarketplaceAccount.objects.exists():
+        MarketplaceAccount.objects.create(
+            name="ML Sandbox (Local)",
+            channel=ChannelChoices.MERCADO_LIVRE,
+            seller_id="LOCAL_SANDBOX_SELLER",
+            is_active=True,
+        )
+
+    accounts = MarketplaceAccount.objects.all().order_by("name")
+
+    if request.method == "POST":
+        account_id = request.POST.get("account_id", "").strip()
+        account = (
+            MarketplaceAccount.objects.filter(pk=int(account_id)).first()
+            if account_id.isdigit()
+            else accounts.first()
+        )
+        if account is None:
+            account = accounts.first()
+
+        import_mode = request.POST.get("import_mode", "csv").strip().lower()
+
+        if import_mode == "photos":
+            photo_batch = (
+                request.FILES.getlist("photo_batch")
+                or request.FILES.getlist("images")
+            )
+            if not photo_batch:
+                messages.error(
+                    request,
+                    "Selecione ao menos uma imagem válida (.jpg, .png, .webp) para importar por fotos.",
+                )
+                return render(
+                    request,
+                    "dashboard/catalog_import.html",
+                    {
+                        **_base_dashboard_context(active_nav="catalog"),
+                        "accounts": accounts,
+                    },
+                )
+            summary = import_listings_from_photos(
+                account=account,
+                photo_files=photo_batch,
+            )
+            messages.success(
+                request,
+                f"Importação por Fotos concluída: {summary['imported']} produto(s) importado(s), "
+                f"{summary['skipped_existing']} já existente(s) ignorado(s), "
+                f"{summary['invalid_rows']} arquivo(s) inválido(s).",
+            )
+            return redirect("dashboard:catalog_list")
+
+        # Modo padrão: Planilha CSV + Fotos opcionais
+        csv_file = request.FILES.get("csv_file")
+        if csv_file is None:
+            messages.error(
+                request,
+                "Envie um arquivo .CSV válido para executar a importação por planilha.",
+            )
+            return render(
+                request,
+                "dashboard/catalog_import.html",
+                {
+                    **_base_dashboard_context(active_nav="catalog"),
+                    "accounts": accounts,
+                },
+            )
+
+        uploaded_images = request.FILES.getlist("images")
+        summary = import_listings_from_csv(
+            account=account,
+            csv_file=csv_file,
+            uploaded_images=uploaded_images,
+        )
+        messages.success(
+            request,
+            f"Importação CSV concluída: {summary['imported']} produto(s) importado(s), "
+            f"{summary['skipped_existing']} já existente(s) ignorado(s), "
+            f"{summary['invalid_rows']} linha(s) inválida(s).",
+        )
+        return redirect("dashboard:catalog_list")
+
+    return render(
+        request,
+        "dashboard/catalog_import.html",
+        {
+            **_base_dashboard_context(active_nav="catalog"),
+            "accounts": accounts,
+        },
+    )
+
+
+@dashboard_staff_required
+@require_POST
 def proposal_generate_images(request: HttpRequest, proposal_id: int) -> HttpResponse:
     """Recebe upload opcional de foto real, tema/modelo/sombra e gera Capa 1200x1200 + 3 Cards."""
     proposal = get_object_or_404(
@@ -1000,13 +1279,69 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
                 }
             )
 
+    # Item 31 — Tarefa 3: Diff Visual Palavra por Palavra (Original vs Atual ou Versão Anterior vs Atual)
+    original_title_text = str(raw_item.get("title") or listing.original_title or "")
+    original_desc_text = str(raw_desc.get("plain_text") or "")
+
+    compare_with_raw = request.GET.get("compare_with", "").strip()
+    compared_proposal: OptimizationProposal | None = None
+    if compare_with_raw.isdigit() and int(compare_with_raw) != proposal.pk:
+        compared_proposal = listing.proposals.filter(pk=int(compare_with_raw)).first()
+
+    if compared_proposal is not None:
+        compare_base_title = compared_proposal.proposed_title
+        compare_base_description = compared_proposal.proposed_description
+        compare_source_label = (
+            f"Proposta #{compared_proposal.pk} (Score {compared_proposal.confidence_score}/100)"
+        )
+        active_compare_with = str(compared_proposal.pk)
+    else:
+        compare_base_title = original_title_text
+        compare_base_description = original_desc_text
+        compare_source_label = f"Snapshot Original Imutável (#{baseline.pk})"
+        active_compare_with = "baseline"
+
+    title_diff = build_word_diff(compare_base_title, proposal.proposed_title)
+    description_diff = build_word_diff(
+        compare_base_description,
+        proposal.proposed_description,
+    )
+
+    # Item 31 — Tarefa 4: Navegação Sequencial na Fila (prev_proposal_id e next_pending_proposal_id)
+    prev_proposal_id = (
+        OptimizationProposal.objects.filter(pk__lt=proposal.pk)
+        .order_by("-pk")
+        .values_list("pk", flat=True)
+        .first()
+    )
+    next_pending_proposal_id = (
+        OptimizationProposal.objects.filter(
+            status=ProposalStatus.PENDING_REVIEW,
+            pk__gt=proposal.pk,
+        )
+        .order_by("pk")
+        .values_list("pk", flat=True)
+        .first()
+        or OptimizationProposal.objects.filter(
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+        .exclude(pk=proposal.pk)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+        .first()
+        or OptimizationProposal.objects.filter(pk__gt=proposal.pk)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+        .first()
+    )
+
     context = {
         **_base_dashboard_context(active_nav="queue"),
         "proposal": proposal,
         "listing": listing,
         "baseline": baseline,
-        "original_title": raw_item.get("title") or listing.original_title,
-        "original_description": raw_desc.get("plain_text", ""),
+        "original_title": original_title_text,
+        "original_description": original_desc_text,
         "original_attributes": original_attributes,
         "original_pictures": original_pictures,
         "proposed_attributes": proposal.proposed_attributes_json or [],
@@ -1024,6 +1359,12 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
         "autosuggest_seed_query": autosuggest_seed_query,
         "saved_autosuggest_terms": saved_autosuggest_terms,
         "storefront_gallery": storefront_gallery,
+        "title_diff": title_diff,
+        "description_diff": description_diff,
+        "compare_source_label": compare_source_label,
+        "active_compare_with": active_compare_with,
+        "prev_proposal_id": prev_proposal_id,
+        "next_pending_proposal_id": next_pending_proposal_id,
     }
     return render(request, "dashboard/proposal_detail.html", context)
 

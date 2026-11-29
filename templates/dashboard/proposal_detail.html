@@ -16,6 +16,42 @@
       </div>
     </div>
     <div class="action-bar__group">
+      {% if prev_proposal_id %}
+      <a
+        id="id-prev-proposal-link"
+        href="{% url 'dashboard:proposal_detail' prev_proposal_id %}"
+        class="btn btn--outline-blue"
+        title="Atalho: K ou Seta Esquerda"
+      >
+        &larr; Anterior
+      </a>
+      {% else %}
+      <span class="chip chip--disabled">&larr; Anterior</span>
+      {% endif %}
+
+      {% if next_pending_proposal_id %}
+      <a
+        id="id-next-proposal-link"
+        href="{% url 'dashboard:proposal_detail' next_pending_proposal_id %}"
+        class="btn btn--outline-blue"
+        title="Atalho: J ou Seta Direita"
+      >
+        Próxima Pendente &rarr;
+      </a>
+      {% else %}
+      <span class="chip chip--disabled">Próxima Pendente &rarr;</span>
+      {% endif %}
+
+      <button
+        type="button"
+        id="id-shortcuts-modal-btn"
+        class="chip chip--selected"
+        style="cursor: pointer;"
+        title="Pressione ? para abrir os atalhos de teclado"
+      >
+        Atalhos (?)
+      </button>
+
       <a
         href="{% url 'dashboard:proposal_export_zip' proposal.pk %}"
         class="btn btn--primary"
@@ -69,12 +105,33 @@
       </a>
       {% endfor %}
     </div>
+
+    <span class="version-bar__label" style="margin-left: 0.5rem;">Comparar Diff com:</span>
+    <div class="version-bar__list tabs-pill">
+      <a
+        href="{% url 'dashboard:proposal_detail' proposal.pk %}?compare_with=baseline"
+        class="version-bar__pill tabs-pill__item {% if active_compare_with == 'baseline' %}version-bar__pill--active tabs-pill__item--active{% endif %}"
+      >
+        Original (Snapshot)
+      </a>
+      {% for ver in proposal_versions %}
+        {% if not ver.is_current %}
+        <a
+          href="{% url 'dashboard:proposal_detail' proposal.pk %}?compare_with={{ ver.proposal.pk }}"
+          class="version-bar__pill tabs-pill__item {% if active_compare_with == ver.proposal.pk|stringformat:'s' %}version-bar__pill--active tabs-pill__item--active{% endif %}"
+        >
+          v{{ ver.version_number }} (#{{ ver.proposal.pk }})
+        </a>
+        {% endif %}
+      {% endfor %}
+    </div>
   </div>
   {% endif %}
 </section>
 
 <nav class="tabs-underline" aria-label="Seções da Revisão">
   <a href="#sec-copy-seo" class="tabs-underline__item tabs-underline__item--active">Antes vs Depois (Copy &amp; SEO)</a>
+  <a href="#sec-word-diff" class="tabs-underline__item">Diff Palavra por Palavra</a>
   <a href="#sec-attributes" class="tabs-underline__item">Ficha Técnica</a>
   <a href="#sec-media-studio" class="tabs-underline__item">Estúdio de Mídia (1200x1200 &amp; Vídeos)</a>
   <a href="#sec-storefront-simulator" class="tabs-underline__item">Simulador de Vitrine</a>
@@ -171,6 +228,47 @@
 
 <form method="post" enctype="multipart/form-data">
   {% csrf_token %}
+
+  <!-- ITEM 31 — TAREFA 3: DIFF VISUAL PALAVRA POR PALAVRA (PALETA MP072: SEM VERDE OU ROXO) -->
+  <section id="sec-word-diff" class="word-diff surface--level-2" aria-label="Diff Visual Palavra por Palavra">
+    <div class="word-diff__header">
+      <div>
+        <h2 class="word-diff__title">
+          Diff Visual Palavra por Palavra — Comparando contra {{ compare_source_label }}
+        </h2>
+        <div class="kpi-card__sub">
+          Destaque em Burning Flame (#FFB162) para palavras adicionadas e Truffle Trouble (#A35139 tachado) para palavras removidas.
+        </div>
+      </div>
+      <div class="action-bar__group">
+        <span class="chip chip--selected">+{{ title_diff.added_words|add:description_diff.added_words }} adicionadas</span>
+        <span class="chip chip--warning">-{{ title_diff.removed_words|add:description_diff.removed_words }} removidas</span>
+        <button
+          type="button"
+          class="btn btn--outline-blue"
+          data-toggle-target="id-word-diff-body"
+        >
+          Ver / Ocultar Diff Palavra por Palavra
+        </button>
+      </div>
+    </div>
+
+    <div id="id-word-diff-body" class="word-diff__body">
+      <div class="word-diff__block">
+        <div class="diff-field__header">
+          <span class="diff-field__label">Diff do Título (+{{ title_diff.added_words }} / -{{ title_diff.removed_words }} palavras)</span>
+        </div>
+        <div class="word-diff__box">{% for seg in title_diff %}{% if seg.kind == 'add' %}<span class="diff__seg diff__seg--add">{{ seg.text }}</span>{% elif seg.kind == 'del' %}<span class="diff__seg diff__seg--del">{{ seg.text }}</span>{% else %}<span class="diff__seg diff__seg--equal">{{ seg.text }}</span>{% endif %}{% endfor %}</div>
+      </div>
+
+      <div class="word-diff__block">
+        <div class="diff-field__header">
+          <span class="diff-field__label">Diff da Descrição (+{{ description_diff.added_words }} / -{{ description_diff.removed_words }} palavras)</span>
+        </div>
+        <div class="word-diff__box">{% for seg in description_diff %}{% if seg.kind == 'add' %}<span class="diff__seg diff__seg--add">{{ seg.text }}</span>{% elif seg.kind == 'del' %}<span class="diff__seg diff__seg--del">{{ seg.text }}</span>{% else %}<span class="diff__seg diff__seg--equal">{{ seg.text }}</span>{% endif %}{% endfor %}</div>
+      </div>
+    </div>
+  </section>
 
   <div id="sec-copy-seo" class="diff-grid">
     <!-- COLUNA ESQUERDA: SNAPSHOT ORIGINAL IMUTÁVEL (SURFACE LEVEL 1) -->
@@ -758,22 +856,26 @@
     <div class="action-bar__group">
       <button
         type="submit"
+        id="id-btn-save-draft"
         name="action"
         value="save_draft"
         class="btn btn--outline-blue"
         data-loading-text="Salvando Rascunho..."
+        title="Atalho de teclado: S"
       >
-        Salvar Rascunho
+        Salvar Rascunho (S)
       </button>
 
       <button
         type="submit"
+        id="id-btn-save-approve"
         name="action"
         value="save_approve"
         class="btn btn--primary"
         data-loading-text="Aprovando..."
+        title="Atalho de teclado: A"
       >
-        Salvar e Aprovar
+        Salvar e Aprovar (A)
       </button>
 
       <button
@@ -788,12 +890,14 @@
 
       <button
         type="submit"
+        id="id-btn-reject"
         name="action"
         value="reject"
         class="btn btn--outline-orange"
         data-confirm="Confirmar rejeição desta proposta?"
+        title="Atalho de teclado: R"
       >
-        Rejeitar Proposta
+        Rejeitar Proposta (R)
       </button>
     </div>
 
@@ -836,4 +940,52 @@
     </div>
   </section>
 </form>
+
+<!-- MODAL TÁTIL DE ATALHOS DE TECLADO (ITEM 31 — SURFACE LEVEL 5) -->
+<div
+  id="id-shortcuts-modal"
+  class="shortcuts-modal"
+  style="display: none;"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Atalhos de Teclado da Revisão"
+>
+  <div class="shortcuts-modal__card surface--level-5">
+    <div class="shortcuts-modal__header">
+      <h2 class="shortcuts-modal__title">Atalhos de Teclado — Modo Revisão Rápida</h2>
+      <button type="button" id="id-shortcuts-modal-close" class="btn btn--outline-blue">
+        Fechar (Esc)
+      </button>
+    </div>
+    <p class="kpi-card__sub" style="margin-bottom: 1rem;">
+      Os atalhos abaixo funcionam quando o cursor <strong>não</strong> está dentro de um campo de texto ou select:
+    </p>
+    <div class="shortcuts-modal__grid">
+      <div class="shortcuts-modal__row">
+        <kbd class="shortcuts-modal__key">S</kbd>
+        <span>Salvar Rascunho da proposta atual</span>
+      </div>
+      <div class="shortcuts-modal__row">
+        <kbd class="shortcuts-modal__key">A</kbd>
+        <span>Salvar e Aprovar proposta</span>
+      </div>
+      <div class="shortcuts-modal__row">
+        <kbd class="shortcuts-modal__key">R</kbd>
+        <span>Rejeitar proposta (com confirmação)</span>
+      </div>
+      <div class="shortcuts-modal__row">
+        <kbd class="shortcuts-modal__key">J</kbd> / <kbd class="shortcuts-modal__key">&rarr;</kbd>
+        <span>Ir para a Próxima Proposta Pendente</span>
+      </div>
+      <div class="shortcuts-modal__row">
+        <kbd class="shortcuts-modal__key">K</kbd> / <kbd class="shortcuts-modal__key">&larr;</kbd>
+        <span>Voltar para a Proposta Anterior</span>
+      </div>
+      <div class="shortcuts-modal__row">
+        <kbd class="shortcuts-modal__key">?</kbd> / <kbd class="shortcuts-modal__key">Esc</kbd>
+        <span>Abrir ou fechar este guia de atalhos</span>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}

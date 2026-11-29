@@ -24,6 +24,7 @@ from .models import (
     PromptChannelChoices,
     PromptConfig,
 )
+from .services.diff import build_word_diff
 
 
 def _build_in_memory_jpeg(name: str = "produto_teste.jpg") -> SimpleUploadedFile:
@@ -971,3 +972,246 @@ class GovernanceTests(TestCase):
             self.assertIn("AVISO PRE-FLIGHT MERCADO LIVRE", copy_content)
             self.assertNotIn("WD-ITEM30-SKU", copy_content)
             self.assertNotIn("SELLER_SKU", copy_content)
+
+    def test_proposals_bulk_action_approve_safe_90_and_reject_selected(self) -> None:
+        """Item 31: POST /dashboard/proposals/bulk-action/ aprova apenas propostas >= 90 sem alertas em approve_safe_90."""
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="bulk_reviewer",
+            email="bulk@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        acc = MarketplaceAccount.objects.create(
+            name="ML Bulk Store",
+            channel=ChannelChoices.MERCADO_LIVRE,
+            seller_id="707070",
+        )
+        listing = Listing.objects.create(
+            account=acc,
+            external_id="MLB_BULK_01",
+            original_title="Produto Bulk",
+            status=ListingStatus.REVIEW,
+        )
+        snap = ListingSnapshot.objects.create(
+            listing=listing,
+            raw_item_json={"id": "MLB_BULK_01"},
+            raw_description_json={},
+            category_attributes_json=[],
+            is_baseline=True,
+        )
+
+        p_safe = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snap,
+            proposed_title="Título Seguro Nota 96",
+            proposed_description="Descrição segura",
+            confidence_score=96,
+            auditor_warnings=[],
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+        p_low_score = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snap,
+            proposed_title="Título Nota 75",
+            proposed_description="Descrição com nota baixa",
+            confidence_score=75,
+            auditor_warnings=[],
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+        p_with_warn = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snap,
+            proposed_title="Título Nota 92 Com Alerta",
+            proposed_description="Descrição com alerta",
+            confidence_score=92,
+            auditor_warnings=["Alerta de clichê"],
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+
+        # 1. approve_safe_90: deve aprovar apenas p_safe e pular p_low_score e p_with_warn
+        res_safe = self.client.post(
+            reverse("dashboard:proposals_bulk_action"),
+            {
+                "bulk_action": "approve_safe_90",
+                "proposal_ids": [str(p_safe.pk), str(p_low_score.pk), str(p_with_warn.pk)],
+            },
+            follow=True,
+        )
+        self.assertEqual(res_safe.status_code, 200)
+        self.assertContains(res_safe, "1 aprovada(s), 2 pulada(s)")
+
+        p_safe.refresh_from_db()
+        p_low_score.refresh_from_db()
+        p_with_warn.refresh_from_db()
+        self.assertEqual(p_safe.status, ProposalStatus.APPROVED)
+        self.assertEqual(p_low_score.status, ProposalStatus.PENDING_REVIEW)
+        self.assertEqual(p_with_warn.status, ProposalStatus.PENDING_REVIEW)
+
+        # 2. reject_selected: deve rejeitar p_low_score e p_with_warn
+        res_rej = self.client.post(
+            reverse("dashboard:proposals_bulk_action"),
+            {
+                "bulk_action": "reject_selected",
+                "proposal_ids": [str(p_low_score.pk), str(p_with_warn.pk)],
+            },
+            follow=True,
+        )
+        self.assertEqual(res_rej.status_code, 200)
+        p_low_score.refresh_from_db()
+        p_with_warn.refresh_from_db()
+        self.assertEqual(p_low_score.status, ProposalStatus.REJECTED)
+        self.assertEqual(p_with_warn.status, ProposalStatus.REJECTED)
+
+    @patch("apps.governance.views.OptimizationPipelineService.run_for_listing")
+    def test_catalog_bulk_action_optimize_selected_and_import_endpoints(
+        self,
+        mock_run_pipeline: MagicMock,
+    ) -> None:
+        """Item 31: valida POST /dashboard/catalog/bulk-action/, GET sample-csv e POST /dashboard/catalog/import/."""
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="catalog_bulk_op",
+            email="cbulk@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        acc = MarketplaceAccount.objects.create(
+            name="ML Import Store",
+            channel=ChannelChoices.MERCADO_LIVRE,
+            seller_id="808080",
+        )
+
+        # 1. GET sample-csv
+        sample_res = self.client.get(reverse("dashboard:catalog_import_sample_csv"))
+        self.assertEqual(sample_res.status_code, 200)
+        self.assertIn("modelo_importacao_produtos.csv", sample_res["Content-Disposition"])
+
+        # 2. POST import CSV com foto vinculada
+        csv_content = (
+            "external_id,sku_readonly,title,description,sold_quantity,image_filename\n"
+            "MLB_CSV_IMP_01,WD-IMP-01,Suporte Notebook Alumínio Dobrável,Suporte articulado,0,suporte_alum.jpg\n"
+        ).encode("utf-8")
+        csv_upload = SimpleUploadedFile(
+            name="planilha_lote.csv",
+            content=csv_content,
+            content_type="text/csv",
+        )
+        photo_upload = _build_in_memory_jpeg("suporte_alum.jpg")
+
+        imp_res = self.client.post(
+            reverse("dashboard:catalog_import"),
+            {
+                "import_mode": "csv",
+                "account_id": str(acc.pk),
+                "csv_file": csv_upload,
+                "images": [photo_upload],
+            },
+            follow=True,
+        )
+        self.assertEqual(imp_res.status_code, 200)
+        self.assertContains(imp_res, "1 produto(s) importado(s)")
+        imported_listing = Listing.objects.get(external_id="MLB_CSV_IMP_01")
+
+        # 3. POST import em modo photos
+        photo_batch_file = _build_in_memory_jpeg("Luminaria_Mesa_Led_Usb.jpg")
+        imp_photo_res = self.client.post(
+            reverse("dashboard:catalog_import"),
+            {
+                "import_mode": "photos",
+                "account_id": str(acc.pk),
+                "photo_batch": [photo_batch_file],
+            },
+            follow=True,
+        )
+        self.assertEqual(imp_photo_res.status_code, 200)
+        photo_listing = Listing.objects.filter(
+            original_title="Luminaria Mesa Led Usb"
+        ).first()
+        self.assertIsNotNone(photo_listing)
+
+        # 4. POST catalog_bulk_action (optimize_selected)
+        bulk_opt_res = self.client.post(
+            reverse("dashboard:catalog_bulk_action"),
+            {
+                "bulk_action": "optimize_selected",
+                "listing_ids": [str(imported_listing.pk), str(photo_listing.pk)],
+            },
+            follow=True,
+        )
+        self.assertEqual(bulk_opt_res.status_code, 200)
+        self.assertContains(bulk_opt_res, "2 anúncio(s) otimizado(s)")
+        self.assertEqual(mock_run_pipeline.call_count, 2)
+
+    def test_build_word_diff_segments_and_proposal_detail_diff_and_shortcuts_ui(
+        self,
+    ) -> None:
+        """Item 31: valida build_word_diff (equal, add, del) e renderização do Diff + Atalhos em proposal_detail."""
+        diff_res = build_word_diff(
+            "Mini Processador Eletrico 250ml",
+            "Mini Processador Alimentos Elétrico USB 250mL",
+        )
+        kinds = {seg["kind"] for seg in diff_res}
+        self.assertIn("equal", kinds)
+        self.assertIn("add", kinds)
+        self.assertIn("del", kinds)
+        self.assertGreater(diff_res.added_words, 0)
+        self.assertGreater(diff_res.removed_words, 0)
+        self.assertGreater(diff_res.unchanged_words, 0)
+
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="diff_shortcut_op",
+            email="diff@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        acc = MarketplaceAccount.objects.create(
+            name="ML Diff Store",
+            channel=ChannelChoices.MERCADO_LIVRE,
+            seller_id="606060",
+        )
+        listing = Listing.objects.create(
+            account=acc,
+            external_id="MLB_DIFF_31",
+            original_title="Mini Processador Eletrico 250ml",
+            status=ListingStatus.REVIEW,
+        )
+        snap = ListingSnapshot.objects.create(
+            listing=listing,
+            raw_item_json={
+                "id": "MLB_DIFF_31",
+                "title": "Mini Processador Eletrico 250ml",
+            },
+            raw_description_json={"plain_text": "Descrição curta original."},
+            category_attributes_json=[],
+            is_baseline=True,
+        )
+        p1 = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snap,
+            proposed_title="Mini Processador Alimentos Elétrico USB 250mL",
+            proposed_description="Descrição expandida com especificações reais.",
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+        p2 = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snap,
+            proposed_title="Mini Processador Triturador Elétrico USB 250mL Inox",
+            proposed_description="Descrição v2 calibrada sem clichês.",
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+
+        detail_res = self.client.get(
+            f"{reverse('dashboard:proposal_detail', args=[p1.pk])}?compare_with={p2.pk}"
+        )
+        self.assertEqual(detail_res.status_code, 200)
+        self.assertContains(detail_res, "Diff Visual Palavra por Palavra")
+        self.assertContains(detail_res, "diff__seg--add")
+        self.assertContains(detail_res, "diff__seg--del")
+        self.assertContains(detail_res, "id-next-proposal-link")
+        self.assertContains(detail_res, "id-shortcuts-modal")
+        self.assertContains(detail_res, "Atalhos de Teclado — Modo Revisão Rápida")

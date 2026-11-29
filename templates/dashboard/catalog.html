@@ -8,10 +8,13 @@
     <div>
       <h1 style="margin: 0; font-size: 1.35rem;">Catálogo &amp; Laboratório de Produtos</h1>
       <div class="kpi-card__sub">
-        Gerencie todos os anúncios monitorados, cadastre produtos de teste com foto real e dispare os 4 sub-agentes de IA em 1 clique.
+        Gerencie todos os anúncios monitorados, cadastre produtos de teste com foto real ou importe lotes via CSV / pasta de fotos.
       </div>
     </div>
-    <div>
+    <div class="action-bar__group">
+      <a href="{% url 'dashboard:catalog_import' %}" class="btn btn--outline-blue">
+        Importar em Lote (CSV / Fotos)
+      </a>
       <a href="{% url 'dashboard:catalog_new' %}" class="btn btn--primary">
         + Novo Produto / Anúncio de Teste
       </a>
@@ -84,10 +87,45 @@
   </form>
 </section>
 
+<!-- BARRA DE AÇÕES EM LOTE DO CATÁLOGO (ITEM 31 — TACTILE SURFACE LEVEL 4) -->
+<form id="id-catalog-bulk-form" method="post" action="{% url 'dashboard:catalog_bulk_action' %}">
+  {% csrf_token %}
+  <section
+    id="id-catalog-bulk-bar"
+    class="bulk-bar surface--level-4"
+    data-bulk-bar="catalog"
+    aria-label="Ações em Lote do Catálogo"
+  >
+    <div class="bulk-bar__info">
+      <span class="chip chip--selected" data-bulk-count="catalog">0 selecionados</span>
+      <span class="kpi-card__sub">Dispare os 4 sub-agentes de IA em lote para os produtos marcados</span>
+    </div>
+    <div class="action-bar__group">
+      <button
+        type="submit"
+        name="bulk_action"
+        value="optimize_selected"
+        class="btn btn--primary"
+        data-loading-text="Otimizando Lote com IA..."
+      >
+        Otimizar Selecionados com IA (4 Sub-Agentes)
+      </button>
+    </div>
+  </section>
+</form>
+
 <section class="queue-panel">
   <table class="queue-table">
     <thead>
       <tr>
+        <th class="queue-table__th" style="width: 44px;">
+          <input
+            type="checkbox"
+            class="bulk-checkbox"
+            data-bulk-master="catalog"
+            aria-label="Selecionar todos os anúncios"
+          >
+        </th>
         <th class="queue-table__th">Foto</th>
         <th class="queue-table__th">ID Externo / Loja</th>
         <th class="queue-table__th">SKU WeDrop (Protegido)</th>
@@ -100,6 +138,17 @@
     <tbody>
       {% for row in listing_rows %}
       <tr class="queue-table__row">
+        <td class="queue-table__td">
+          <input
+            type="checkbox"
+            name="listing_ids"
+            value="{{ row.listing.pk }}"
+            form="id-catalog-bulk-form"
+            class="bulk-checkbox"
+            data-bulk-item="catalog"
+            aria-label="Selecionar anúncio {{ row.listing.external_id }}"
+          >
+        </td>
         <td class="queue-table__td">
           {% if row.thumb_url %}
           <img src="{{ row.thumb_url }}" alt="Miniatura" class="catalog-thumb">
@@ -155,8 +204,8 @@
       </tr>
       {% empty %}
       <tr>
-        <td class="queue-table__td" colspan="7">
-          Nenhum anúncio encontrado. Clique em <strong>+ Novo Produto / Anúncio de Teste</strong> para cadastrar um produto direto no navegador.
+        <td class="queue-table__td" colspan="8">
+          Nenhum anúncio encontrado. Clique em <strong>+ Novo Produto / Anúncio de Teste</strong> ou <strong>Importar em Lote (CSV / Fotos)</strong>.
         </td>
       </tr>
       {% endfor %}

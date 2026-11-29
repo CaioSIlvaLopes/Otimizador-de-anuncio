@@ -93,71 +93,143 @@
   </form>
 </section>
 
-<section class="queue-panel">
-  <table class="queue-table">
-    <thead>
-      <tr>
-        <th class="queue-table__th">Anúncio / Loja</th>
-        <th class="queue-table__th">SKU WeDrop (Protegido)</th>
-        <th class="queue-table__th">Antes (Original) vs Depois (Proposto)</th>
-        <th class="queue-table__th">Vendas</th>
-        <th class="queue-table__th">Auditor IA</th>
-        <th class="queue-table__th">Status</th>
-        <th class="queue-table__th">Ação</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for prop in proposals %}
-      <tr class="queue-table__row">
-        <td class="queue-table__td">
-          <strong>{{ prop.listing.external_id }}</strong>
-          <div class="queue-table__title-orig">{{ prop.listing.account.name }}</div>
-        </td>
-        <td class="queue-table__td">
-          <span class="badge badge--blue">{{ prop.listing.sku_readonly|default:"Sem SKU" }}</span>
-        </td>
-        <td class="queue-table__td">
-          <div class="queue-table__title-orig">Antes: {{ prop.listing.original_title }}</div>
-          <div class="queue-table__title-prop">Depois: {{ prop.proposed_title }}</div>
-        </td>
-        <td class="queue-table__td">
-          {% if prop.listing.sold_quantity > 0 %}
-          <span class="badge badge--orange">{{ prop.listing.sold_quantity }} vendas (Título Travado)</span>
-          {% else %}
-          <span class="badge badge--blue">0 vendas (Editável)</span>
-          {% endif %}
-        </td>
-        <td class="queue-table__td">
-          {% if prop.confidence_score >= 80 %}
-          <span class="badge badge--blue">{{ prop.confidence_score }}/100</span>
-          {% else %}
-          <span class="badge badge--orange">{{ prop.confidence_score }}/100</span>
-          {% endif %}
-          {% if prop.auditor_warnings %}
-          <div class="kpi-card__sub">{{ prop.auditor_warnings|length }} alerta(s)</div>
-          {% endif %}
-        </td>
-        <td class="queue-table__td">
-          {% if prop.status == "APPROVED" or prop.status == "PUBLISHED" %}
-          <span class="badge badge--blue">{{ prop.get_status_display }}</span>
-          {% else %}
-          <span class="badge badge--orange">{{ prop.get_status_display }}</span>
-          {% endif %}
-        </td>
-        <td class="queue-table__td">
-          <a href="{% url 'dashboard:proposal_detail' prop.pk %}" class="btn btn--primary">
-            Revisar Lado a Lado
-          </a>
-        </td>
-      </tr>
-      {% empty %}
-      <tr>
-        <td class="queue-table__td" colspan="7">
-          Nenhuma proposta de otimização encontrada para os filtros selecionados.
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
+<!-- BARRA DE AÇÕES EM LOTE DA FILA (ITEM 31 — TACTILE SURFACE LEVEL 4) -->
+<form id="id-queue-bulk-form" method="post" action="{% url 'dashboard:proposals_bulk_action' %}">
+  {% csrf_token %}
+  <section
+    id="id-queue-bulk-bar"
+    class="bulk-bar surface--level-4"
+    data-bulk-bar="queue"
+    aria-label="Ações em Lote da Fila"
+  >
+    <div class="bulk-bar__info">
+      <span class="chip chip--selected" data-bulk-count="queue">0 selecionados</span>
+      <span class="kpi-card__sub">Selecione propostas abaixo para aprovar, rejeitar ou gerar mídia em massa</span>
+    </div>
+    <div class="action-bar__group">
+      <button
+        type="submit"
+        name="bulk_action"
+        value="approve_safe_90"
+        class="btn btn--primary"
+        data-loading-text="Aprovando Seguras (>=90)..."
+      >
+        Aprovar Seguras (Nota &ge; 90 e 0 Alertas)
+      </button>
+      <button
+        type="submit"
+        name="bulk_action"
+        value="approve_selected"
+        class="btn btn--outline-blue"
+        data-loading-text="Aprovando Selecionadas..."
+      >
+        Aprovar Selecionadas
+      </button>
+      <button
+        type="submit"
+        name="bulk_action"
+        value="generate_images_selected"
+        class="btn btn--outline-blue"
+        data-loading-text="Gerando Capa + Cards em Lote..."
+      >
+        Gerar Capa + Cards (1200x1200)
+      </button>
+      <button
+        type="submit"
+        name="bulk_action"
+        value="reject_selected"
+        class="btn btn--outline-orange"
+        data-confirm="Confirmar rejeição em lote das propostas selecionadas?"
+      >
+        Rejeitar Selecionadas
+      </button>
+    </div>
+  </section>
+
+  <section class="queue-panel">
+    <table class="queue-table">
+      <thead>
+        <tr>
+          <th class="queue-table__th" style="width: 44px;">
+            <input
+              type="checkbox"
+              class="bulk-checkbox"
+              data-bulk-master="queue"
+              aria-label="Selecionar todas as propostas"
+            >
+          </th>
+          <th class="queue-table__th">Anúncio / Loja</th>
+          <th class="queue-table__th">SKU WeDrop (Protegido)</th>
+          <th class="queue-table__th">Antes (Original) vs Depois (Proposto)</th>
+          <th class="queue-table__th">Vendas</th>
+          <th class="queue-table__th">Auditor IA</th>
+          <th class="queue-table__th">Status</th>
+          <th class="queue-table__th">Ação</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for prop in proposals %}
+        <tr class="queue-table__row">
+          <td class="queue-table__td">
+            <input
+              type="checkbox"
+              name="proposal_ids"
+              value="{{ prop.pk }}"
+              class="bulk-checkbox"
+              data-bulk-item="queue"
+              aria-label="Selecionar proposta #{{ prop.pk }}"
+            >
+          </td>
+          <td class="queue-table__td">
+            <strong>{{ prop.listing.external_id }}</strong>
+            <div class="queue-table__title-orig">{{ prop.listing.account.name }}</div>
+          </td>
+          <td class="queue-table__td">
+            <span class="badge badge--blue">{{ prop.listing.sku_readonly|default:"Sem SKU" }}</span>
+          </td>
+          <td class="queue-table__td">
+            <div class="queue-table__title-orig">Antes: {{ prop.listing.original_title }}</div>
+            <div class="queue-table__title-prop">Depois: {{ prop.proposed_title }}</div>
+          </td>
+          <td class="queue-table__td">
+            {% if prop.listing.sold_quantity > 0 %}
+            <span class="badge badge--orange">{{ prop.listing.sold_quantity }} vendas (Título Travado)</span>
+            {% else %}
+            <span class="badge badge--blue">0 vendas (Editável)</span>
+            {% endif %}
+          </td>
+          <td class="queue-table__td">
+            {% if prop.confidence_score >= 80 %}
+            <span class="badge badge--blue">{{ prop.confidence_score }}/100</span>
+            {% else %}
+            <span class="badge badge--orange">{{ prop.confidence_score }}/100</span>
+            {% endif %}
+            {% if prop.auditor_warnings %}
+            <div class="kpi-card__sub">{{ prop.auditor_warnings|length }} alerta(s)</div>
+            {% endif %}
+          </td>
+          <td class="queue-table__td">
+            {% if prop.status == "APPROVED" or prop.status == "PUBLISHED" %}
+            <span class="badge badge--blue">{{ prop.get_status_display }}</span>
+            {% else %}
+            <span class="badge badge--orange">{{ prop.get_status_display }}</span>
+            {% endif %}
+          </td>
+          <td class="queue-table__td">
+            <a href="{% url 'dashboard:proposal_detail' prop.pk %}" class="btn btn--primary">
+              Revisar Lado a Lado
+            </a>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td class="queue-table__td" colspan="8">
+            Nenhuma proposta de otimização encontrada para os filtros selecionados.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</form>
 {% endblock %}

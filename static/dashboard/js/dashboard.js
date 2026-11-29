@@ -1,11 +1,12 @@
 /**
- * Script do Painel Operacional Zero-Terminal (Itens 29 e 30 — Tactile UI, Autosuggest ML & Simulador de Vitrine)
+ * Script do Painel Operacional Zero-Terminal (Itens 29, 30 e 31)
  * - Toggle de Tema Dark (Abyssal #1B2632) / Light (Palladian #EEE9DF) com persistência em localStorage
  * - Toggle da Sidebar responsiva no mobile
  * - Contador em tempo real de caracteres do título (limite de 60 caracteres no Mercado Livre)
  * - Consulta sob demanda ao Autosuggest público do Mercado Livre e aplicação de chips no título
  * - Simulador de Vitrine Comprador (Mobile 390px & Desktop) com preview reativo em tempo real
- * - Confirmação de ações críticas e feedback visual de carregamento
+ * - Seleção em lote (Master checkbox + barra flutuante .bulk-bar na Fila e no Catálogo)
+ * - Atalhos de teclado seguros na revisão de propostas (S, A, R, J/→, K/←, ?, Esc)
  */
 document.addEventListener("DOMContentLoaded", function () {
   // 0. Dual Theme Toggle (Dark Abyssal <-> Light Palladian)
@@ -302,7 +303,148 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
-  // 5. Confirmação em botões com atributo data-confirm
+  // 5. Seleção Múltipla em Lote (Fila de Revisão e Catálogo — Item 31)
+  const bulkMasters = document.querySelectorAll("[data-bulk-master]");
+  bulkMasters.forEach(function (masterCb) {
+    const scope = masterCb.getAttribute("data-bulk-master");
+    const itemCbs = document.querySelectorAll('[data-bulk-item="' + scope + '"]');
+    const bulkBar = document.querySelector('[data-bulk-bar="' + scope + '"]');
+    const countBadge = document.querySelector('[data-bulk-count="' + scope + '"]');
+
+    function refreshBulkState() {
+      let checkedCount = 0;
+      itemCbs.forEach(function (cb) {
+        if (cb.checked) {
+          checkedCount += 1;
+        }
+      });
+      if (countBadge) {
+        countBadge.textContent = checkedCount + " selecionado(s)";
+      }
+      if (bulkBar) {
+        if (checkedCount > 0) {
+          bulkBar.classList.add("bulk-bar--visible");
+        } else {
+          bulkBar.classList.remove("bulk-bar--visible");
+        }
+      }
+      if (itemCbs.length > 0) {
+        masterCb.checked = checkedCount === itemCbs.length;
+        masterCb.indeterminate = checkedCount > 0 && checkedCount < itemCbs.length;
+      }
+    }
+
+    masterCb.addEventListener("change", function () {
+      itemCbs.forEach(function (cb) {
+        cb.checked = masterCb.checked;
+      });
+      refreshBulkState();
+    });
+
+    itemCbs.forEach(function (cb) {
+      cb.addEventListener("change", refreshBulkState);
+    });
+
+    refreshBulkState();
+  });
+
+  // 6. Modal e Atalhos de Teclado na Revisão de Propostas (Item 31)
+  const shortcutsModal = document.getElementById("id-shortcuts-modal");
+  const shortcutsBtn = document.getElementById("id-shortcuts-modal-btn");
+  const shortcutsCloseBtn = document.getElementById("id-shortcuts-modal-close");
+
+  function toggleShortcutsModal(forceState) {
+    if (!shortcutsModal) {
+      return;
+    }
+    const isCurrentlyOpen = shortcutsModal.style.display !== "none";
+    const shouldOpen = typeof forceState === "boolean" ? forceState : !isCurrentlyOpen;
+    shortcutsModal.style.display = shouldOpen ? "flex" : "none";
+  }
+
+  if (shortcutsBtn) {
+    shortcutsBtn.addEventListener("click", function () {
+      toggleShortcutsModal();
+    });
+  }
+  if (shortcutsCloseBtn) {
+    shortcutsCloseBtn.addEventListener("click", function () {
+      toggleShortcutsModal(false);
+    });
+  }
+  if (shortcutsModal) {
+    shortcutsModal.addEventListener("click", function (event) {
+      if (event.target === shortcutsModal) {
+        toggleShortcutsModal(false);
+      }
+    });
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && shortcutsModal && shortcutsModal.style.display !== "none") {
+      event.preventDefault();
+      toggleShortcutsModal(false);
+      return;
+    }
+
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+
+    const active = document.activeElement;
+    if (active) {
+      const tag = (active.tagName || "").toUpperCase();
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        active.isContentEditable
+      ) {
+        return;
+      }
+    }
+
+    // Só dispara atalhos de revisão se estivermos na tela de proposta
+    const saveDraftBtn = document.getElementById("id-btn-save-draft");
+    const saveApproveBtn = document.getElementById("id-btn-save-approve");
+    const rejectBtn = document.getElementById("id-btn-reject");
+    const nextLink = document.getElementById("id-next-proposal-link");
+    const prevLink = document.getElementById("id-prev-proposal-link");
+
+    if (!saveDraftBtn && !saveApproveBtn && !shortcutsModal) {
+      return;
+    }
+
+    if (event.key === "?") {
+      event.preventDefault();
+      toggleShortcutsModal();
+    } else if ((event.key === "s" || event.key === "S") && saveDraftBtn) {
+      event.preventDefault();
+      saveDraftBtn.click();
+    } else if ((event.key === "a" || event.key === "A") && saveApproveBtn) {
+      event.preventDefault();
+      saveApproveBtn.click();
+    } else if ((event.key === "r" || event.key === "R") && rejectBtn) {
+      event.preventDefault();
+      rejectBtn.click();
+    } else if (
+      (event.key === "j" || event.key === "J" || event.key === "ArrowRight") &&
+      nextLink &&
+      nextLink.href
+    ) {
+      event.preventDefault();
+      window.location.href = nextLink.href;
+    } else if (
+      (event.key === "k" || event.key === "K" || event.key === "ArrowLeft") &&
+      prevLink &&
+      prevLink.href
+    ) {
+      event.preventDefault();
+      window.location.href = prevLink.href;
+    }
+  });
+
+  // 7. Confirmação em botões com atributo data-confirm
   const confirmButtons = document.querySelectorAll("[data-confirm]");
   confirmButtons.forEach(function (button) {
     button.addEventListener("click", function (event) {
@@ -313,7 +455,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
-  // 6. Feedback visual de carregamento ("Processando...") sem perder name/value do botão submit
+  // 8. Feedback visual de carregamento ("Processando...") sem perder name/value do botão submit
   const loadingButtons = document.querySelectorAll("button[data-loading-text]");
   loadingButtons.forEach(function (button) {
     button.addEventListener("click", function () {
@@ -336,7 +478,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
-  // 7. Toggle do bloco de JSON Dry-Run
+  // 9. Toggle do bloco de JSON Dry-Run
   const toggleDryRunBtn = document.getElementById("id-toggle-dryrun");
   const dryRunPanel = document.getElementById("id-dryrun-panel");
   if (toggleDryRunBtn && dryRunPanel) {
@@ -346,7 +488,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
-  // 8. Toggle genérico para caixas inline ([data-toggle-target])
+  // 10. Toggle genérico para caixas inline ([data-toggle-target])
   const toggleButtons = document.querySelectorAll("[data-toggle-target]");
   toggleButtons.forEach(function (btn) {
     btn.addEventListener("click", function () {

@@ -1,0 +1,171 @@
+{% extends "dashboard/base.html" %}
+
+{% block title %}Importação em Lote (CSV / Fotos) — Catalog Engine{% endblock %}
+
+{% block content %}
+<section class="proposal-header">
+  <div class="proposal-header__top">
+    <div>
+      <h1 style="margin: 0; font-size: 1.35rem;">Importação em Lote de Produtos (CSV ou Pasta de Fotos)</h1>
+      <div class="kpi-card__sub">
+        Importe dezenas de anúncios de uma só vez com criação automática de <code>ListingSnapshot(is_baseline=True)</code> imutável e vínculo de fotos reais para o Extrator Multimodal e o <code>rembg</code>.
+      </div>
+    </div>
+    <div class="action-bar__group">
+      <a href="{% url 'dashboard:catalog_import_sample_csv' %}" class="btn btn--primary">
+        Baixar Planilha CSV Modelo
+      </a>
+      <a href="{% url 'dashboard:catalog_list' %}" class="btn btn--outline-blue">
+        &larr; Voltar ao Catálogo
+      </a>
+    </div>
+  </div>
+</section>
+
+<div class="diff-grid">
+  <!-- MODO A: IMPORTAR PLANILHA CSV + FOTOS OPCIONAIS -->
+  <section class="diff-column diff-column--proposal surface--level-3" aria-label="Importar via Planilha CSV">
+    <h2 class="diff-column__heading">
+      <span>Modo A — Planilha CSV + Fotos Opcionais</span>
+      <span class="chip chip--selected">UTF-8 / Excel (; ou ,)</span>
+    </h2>
+
+    <p class="kpi-card__sub" style="margin-bottom: 1rem;">
+      Colunas suportadas: <code>external_id,sku_readonly,title,description,sold_quantity,image_filename</code>.
+      Se você anexar fotos abaixo, o sistema vincula cada imagem automaticamente pelo nome em <code>image_filename</code> ou pelo prefixo do <code>sku_readonly</code> / <code>external_id</code>.
+    </p>
+
+    <form method="post" action="{% url 'dashboard:catalog_import' %}" enctype="multipart/form-data">
+      {% csrf_token %}
+      <input type="hidden" name="import_mode" value="csv">
+
+      <div class="diff-field">
+        <div class="diff-field__header">
+          <label class="diff-field__label" for="id-csv-account">Conta / Loja de Destino</label>
+        </div>
+        <select id="id-csv-account" name="account_id" class="select filter-bar__select">
+          {% for acc in accounts %}
+          <option value="{{ acc.pk }}">{{ acc.name }} ({{ acc.get_channel_display }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="diff-field">
+        <div class="diff-field__header">
+          <label class="diff-field__label" for="id-csv-file">Arquivo CSV (.csv) *</label>
+        </div>
+        <input
+          type="file"
+          id="id-csv-file"
+          name="csv_file"
+          accept=".csv,text/csv"
+          class="input form-control"
+          required
+        >
+      </div>
+
+      <div class="diff-field">
+        <div class="diff-field__header">
+          <label class="diff-field__label" for="id-csv-images">
+            Fotos dos Produtos (Opcional — seleção múltipla para vínculo automático)
+          </label>
+        </div>
+        <input
+          type="file"
+          id="id-csv-images"
+          name="images"
+          accept="image/*"
+          multiple
+          class="input form-control"
+        >
+      </div>
+
+      <div class="action-bar__group" style="margin-top: 1rem;">
+        <button
+          type="submit"
+          class="btn btn--primary"
+          data-loading-text="Importando Planilha CSV..."
+        >
+          Importar Planilha CSV
+        </button>
+        <a href="{% url 'dashboard:catalog_import_sample_csv' %}" class="btn btn--outline-blue">
+          Baixar CSV Modelo
+        </a>
+      </div>
+    </form>
+  </section>
+
+  <!-- MODO B: IMPORTAR PASTA OU LOTE DE FOTOS -->
+  <section class="diff-column surface--level-2" aria-label="Importar Lote ou Pasta de Fotos">
+    <h2 class="diff-column__heading">
+      <span>Modo B — Pasta ou Lote de Fotos Direto</span>
+      <span class="chip chip--selected">1 Foto = 1 Produto</span>
+    </h2>
+
+    <p class="kpi-card__sub" style="margin-bottom: 1rem;">
+      Ideal para cadastrar rapidamente fotos reais de produtos (<code>.jpg</code>, <code>.png</code>, <code>.webp</code>).
+      O título inicial é derivado automaticamente do nome de cada arquivo (ex: <code>Marmiteira_Eletrica_Preta.jpg</code> &rarr; <em>Marmiteira Eletrica Preta</em>).
+    </p>
+
+    <form method="post" action="{% url 'dashboard:catalog_import' %}" enctype="multipart/form-data">
+      {% csrf_token %}
+      <input type="hidden" name="import_mode" value="photos">
+
+      <div class="diff-field">
+        <div class="diff-field__header">
+          <label class="diff-field__label" for="id-photos-account">Conta / Loja de Destino</label>
+        </div>
+        <select id="id-photos-account" name="account_id" class="select filter-bar__select">
+          {% for acc in accounts %}
+          <option value="{{ acc.pk }}">{{ acc.name }} ({{ acc.get_channel_display }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="diff-field">
+        <div class="diff-field__header">
+          <label class="diff-field__label" for="id-photo-batch-files">
+            Selecionar Múltiplas Fotos (.jpg, .png, .webp)
+          </label>
+        </div>
+        <input
+          type="file"
+          id="id-photo-batch-files"
+          name="photo_batch"
+          accept="image/*"
+          multiple
+          class="input form-control"
+        >
+      </div>
+
+      <div class="diff-field">
+        <div class="diff-field__header">
+          <label class="diff-field__label" for="id-photo-batch-folder">
+            Ou Selecionar Pasta Inteira de Fotos do Computador
+          </label>
+        </div>
+        <input
+          type="file"
+          id="id-photo-batch-folder"
+          name="photo_batch"
+          accept="image/*"
+          webkitdirectory
+          directory
+          multiple
+          class="input form-control"
+        >
+      </div>
+
+      <div class="action-bar__group" style="margin-top: 1rem;">
+        <button
+          type="submit"
+          class="btn btn--primary"
+          data-loading-text="Importando Lote de Fotos..."
+        >
+          Importar Lote de Fotos
+        </button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

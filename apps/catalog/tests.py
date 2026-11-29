@@ -13,6 +13,11 @@ from apps.catalog.models import (
     OptimizationProposal,
     ProposalStatus,
 )
+from apps.catalog.services.importer import (
+    build_sample_import_csv,
+    import_listings_from_csv,
+    import_listings_from_photos,
+)
 from apps.catalog.services.publisher import (
     build_safe_patch_payload,
     publish_proposal,
@@ -489,3 +494,102 @@ class CatalogWatcherAndSnapshotTests(TestCase):
         listing.refresh_from_db()
         self.assertEqual(listing.status, ListingStatus.DETECTED)
         mock_adapter.patch_content.assert_called_once()
+
+    def test_import_listings_from_csv_comma_and_semicolon_with_photo_matching_and_no_duplicates(
+        self,
+    ) -> None:
+        """Item 31: import_listings_from_csv deve aceitar ',' e ';', vincular fotos e ignorar external_id duplicado."""
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        sample_bytes = build_sample_import_csv()
+        self.assertTrue(sample_bytes.startswith(b"\xef\xbb\xbf"))
+
+        img = Image.new("RGB", (300, 300), (27, 38, 50))
+        img_buf = BytesIO()
+        img.save(img_buf, format="JPEG")
+        uploaded_photo = SimpleUploadedFile(
+            name="garrafa_inox_500ml.jpg",
+            content=img_buf.getvalue(),
+            content_type="image/jpeg",
+        )
+
+        # 1. Importa o CSV modelo (delimitador ',') vinculando garrafa_inox_500ml.jpg
+        res_1 = import_listings_from_csv(
+            account=self.account,
+            csv_file=BytesIO(sample_bytes),
+            uploaded_images=[uploaded_photo],
+        )
+        self.assertEqual(res_1["imported"], 2)
+        self.assertEqual(res_1["skipped_existing"], 0)
+        self.assertEqual(res_1["invalid_rows"], 0)
+
+        l_garrafa = Listing.objects.get(
+            account=self.account,
+            external_id="MLB9000001001",
+        )
+        self.assertEqual(l_garrafa.sku_readonly, "WD-GARRAFA-500")
+        snap_garrafa = l_garrafa.snapshots.filter(is_baseline=True).first()
+        self.assertIsNotNone(snap_garrafa)
+        self.assertIn("local_source_image_path", snap_garrafa.raw_item_json)
+
+        # 2. Importa CSV com delimitador ';' contendo 1 external_id já existente + 1 novo + 1 linha sem título
+        semicolon_csv = (
+            "external_id;sku_readonly;title;description;sold_quantity;image_filename\n"
+            "MLB9000001001;WD-GARRAFA-500;Garrafa Duplicada;Desc;0;\n"
+            "MLB9000001003;WD-FACA-INOX;Faca Chef Inox 8 Polegadas;Faca profissional;3;\n"
+            "MLB9000001004;WD-SEM-TITULO;; Linha inválida sem título;0;\n"
+        ).encode("utf-8")
+        res_2 = import_listings_from_csv(
+            account=self.account,
+            csv_file=BytesIO(semicolon_csv),
+        )
+        self.assertEqual(res_2["imported"], 1)
+        self.assertEqual(res_2["skipped_existing"], 1)
+        self.assertEqual(res_2["invalid_rows"], 1)
+
+        l_faca = Listing.objects.get(
+            account=self.account,
+            external_id="MLB9000001003",
+        )
+        self.assertEqual(l_faca.sold_quantity, 3)
+
+    def test_import_listings_from_photos_batch_creates_listings_and_immutable_baselines(
+        self,
+    ) -> None:
+        """Item 31: import_listings_from_photos deve criar 1 Listing + Snapshot Baseline por imagem válida."""
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        img = Image.new("RGB", (250, 250), (44, 59, 77))
+        buf = BytesIO()
+        img.save(buf, format="PNG")
+
+        photo_1 = SimpleUploadedFile(
+            name="marmiteira_eletrica_termica_preta.png",
+            content=buf.getvalue(),
+            content_type="image/png",
+        )
+        invalid_file = SimpleUploadedFile(
+            name="arquivo_invalido.txt",
+            content=b"nao e imagem",
+            content_type="text/plain",
+        )
+
+        summary = import_listings_from_photos(
+            account=self.account,
+            photo_files=[photo_1, invalid_file],
+        )
+        self.assertEqual(summary["imported"], 1)
+        self.assertEqual(summary["invalid_rows"], 1)
+
+        created = Listing.objects.get(pk=summary["created_listing_ids"][0])
+        self.assertEqual(
+            created.original_title,
+            "Marmiteira Eletrica Termica Preta",
+        )
+        baseline = created.snapshots.filter(is_baseline=True).first()
+        self.assertIsNotNone(baseline)
+        self.assertIn("local_source_image_path", baseline.raw_item_json)

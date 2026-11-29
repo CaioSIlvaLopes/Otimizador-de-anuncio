@@ -7,7 +7,10 @@ from .views import (
     account_run_watcher,
     account_update,
     accounts_list,
+    catalog_bulk_action,
     catalog_create_listing,
+    catalog_import_listings,
+    catalog_import_sample_csv,
     catalog_list,
     catalog_optimize_listing,
     dashboard_login,
@@ -24,6 +27,7 @@ from .views import (
     proposal_generate_images,
     proposal_generate_videos,
     proposal_ml_keywords,
+    proposals_bulk_action,
     quotas_dashboard,
 )
 
@@ -33,15 +37,31 @@ urlpatterns = [
     path("", dashboard_queue, name="queue"),
     path("login/", dashboard_login, name="login"),
     path("logout/", dashboard_logout, name="logout"),
-    # Catálogo & Laboratório de Produtos (Item 24)
+    # Catálogo, Importação em Lote & Laboratório de Produtos (Itens 24 e 31)
     path("catalog/", catalog_list, name="catalog_list"),
     path("catalog/new/", catalog_create_listing, name="catalog_new"),
+    path("catalog/import/", catalog_import_listings, name="catalog_import"),
+    path(
+        "catalog/import/sample-csv/",
+        catalog_import_sample_csv,
+        name="catalog_import_sample_csv",
+    ),
+    path(
+        "catalog/bulk-action/",
+        catalog_bulk_action,
+        name="catalog_bulk_action",
+    ),
     path(
         "catalog/<int:listing_id>/optimize/",
         catalog_optimize_listing,
         name="catalog_optimize",
     ),
-    # Revisão de Propostas, Estúdio de Mídia, Exportação .ZIP e Autosuggest ML (Itens 11, 19, 24, 30)
+    # Revisão de Propostas, Ações em Lote, Estúdio de Mídia, Exportação .ZIP e Autosuggest ML (Itens 11, 19, 24, 30, 31)
+    path(
+        "proposals/bulk-action/",
+        proposals_bulk_action,
+        name="proposals_bulk_action",
+    ),
     path("proposals/<int:proposal_id>/", proposal_detail, name="proposal_detail"),
     path(
         "proposals/<int:proposal_id>/generate-images/",
