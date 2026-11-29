@@ -4,7 +4,6 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from django.conf import settings
 from django.core.files.base import ContentFile
 from PIL import Image
 
@@ -18,6 +17,7 @@ from apps.media_studio.models import (
 )
 from apps.media_studio.services.card_studio import (
     build_benefits_card_html,
+    build_compatibility_card_html,
     build_package_card_html,
     build_specs_card_html,
     render_html_to_image,
@@ -47,7 +47,7 @@ def _resolve_source_image_bytes(
     source_image_path: str | None = None,
     use_sample_image: bool = False,
 ) -> bytes:
-    """Obtém os bytes da imagem fonte: arquivo ou pasta local -> snapshot do anúncio -> imagem sintética."""
+    """Obtém os bytes da imagem fonte: arquivo/pasta -> ListingSourceImage -> snapshot -> imagem sintética."""
     if source_image_path:
         path_obj = Path(source_image_path)
         if path_obj.exists() and path_obj.is_dir():
@@ -67,6 +67,19 @@ def _resolve_source_image_bytes(
                 f"Arquivo de imagem fonte não encontrado: {source_image_path}"
             )
         return path_obj.read_bytes()
+
+    # Banco de Fotos do Produto (ListingSourceImage)
+    primary_source_img = (
+        proposal.listing.source_images.order_by("-is_primary", "id").first()
+    )
+    if primary_source_img and primary_source_img.image:
+        try:
+            with primary_source_img.image.open("rb") as f:
+                data = f.read()
+            if data:
+                return data
+        except Exception:
+            pass
 
     raw_item = (
         proposal.baseline_snapshot.raw_item_json
@@ -163,46 +176,85 @@ def generate_images_for_proposal(
     proposal: OptimizationProposal,
     source_image_path: str | None = None,
     use_sample_image: bool = False,
-    card_theme: str = "light",
+    card_theme: str | None = None,
     rembg_model: str | None = None,
     add_contact_shadow: bool = True,
+    slot_image_map: dict[str, str] | None = None,
 ) -> list[MediaAsset]:
-    """Gera CUTOUT_PNG, WHITE_BG_COVER, INFO_CARD_BENEFITS, INFO_CARD_SPECS e INFO_CARD_PACKAGE."""
-    source_bytes = _resolve_source_image_bytes(
-        proposal=proposal,
-        source_image_path=source_image_path,
-        use_sample_image=use_sample_image,
+    """
+    Gera CUTOUT_PNG, WHITE_BG_COVER, INFO_CARD_BENEFITS, INFO_CARD_SPECS,
+    INFO_CARD_PACKAGE e INFO_CARD_COMPATIBILITY com cache em memória de rembg por foto única.
+    """
+    account_palette = getattr(
+        getattr(proposal.listing, "account", None),
+        "card_palette",
+        "mp072_light",
     )
-
-    resolved_theme = resolve_card_theme(card_theme)
+    resolved_theme = resolve_card_theme(
+        card_theme if card_theme else account_palette,
+        fallback="light",
+    )
     resolved_model = resolve_rembg_model_name(rembg_model)
     shadow_enabled = bool(add_contact_shadow)
     ext_id = proposal.listing.external_id.lower()
+    active_slot_map = dict(slot_image_map) if isinstance(slot_image_map, dict) else {}
 
-    common_meta = {
+    common_meta: dict[str, Any] = {
         "card_theme": resolved_theme,
         "rembg_model": resolved_model,
         "add_contact_shadow": shadow_enabled,
     }
+    if active_slot_map:
+        common_meta["slot_image_map"] = active_slot_map
 
-    # 1. Remoção de fundo única (rembg no modelo escolhido) + refine_cutout_edges
-    cutout_image = extract_product_cutout(
-        source_bytes,
-        model_name=resolved_model,
+    # Cache em memória de recortes rembg por caminho de imagem único (evita rodar rembg 2x na mesma foto)
+    cutout_cache: dict[str, tuple[Image.Image, bytes]] = {}
+    primary_cache_key = (
+        str(Path(source_image_path).resolve())
+        if source_image_path and Path(source_image_path).exists()
+        else "__PRIMARY_DEFAULT__"
     )
-    cutout_png_bytes = save_cutout_png(cutout_image)
+
+    def _get_cutout_for_slot(slot_asset_type: str) -> tuple[Image.Image, bytes]:
+        slot_custom_path = str(active_slot_map.get(slot_asset_type) or "").strip()
+        if slot_custom_path and Path(slot_custom_path).exists():
+            cache_key = str(Path(slot_custom_path).resolve())
+            effective_path: str | None = slot_custom_path
+        else:
+            cache_key = primary_cache_key
+            effective_path = source_image_path
+
+        if cache_key in cutout_cache:
+            return cutout_cache[cache_key]
+
+        raw_bytes = _resolve_source_image_bytes(
+            proposal=proposal,
+            source_image_path=effective_path,
+            use_sample_image=use_sample_image,
+        )
+        cut_img = extract_product_cutout(
+            raw_bytes,
+            model_name=resolved_model,
+        )
+        cut_png = save_cutout_png(cut_img)
+        cutout_cache[cache_key] = (cut_img, cut_png)
+        return cut_img, cut_png
+
+    # 1. Recorte principal + Capa Fundo Branco Puro #FFFFFF 1200x1200 (sem logo nem texto!)
+    cover_cutout_img, cover_cutout_png = _get_cutout_for_slot(
+        MediaAssetType.WHITE_BG_COVER
+    )
 
     cutout_asset = _persist_media_asset(
         proposal=proposal,
         asset_type=MediaAssetType.CUTOUT_PNG,
         file_name=f"{ext_id}_cutout_p{proposal.pk}.png",
-        file_bytes=cutout_png_bytes,
+        file_bytes=cover_cutout_png,
         metadata={**common_meta, "engine": "rembg+pillow"},
     )
 
-    # 2. Capa Fundo Branco Puro #FFFFFF 1200x1200 (com sombra de contato suave opcional)
     cover_jpeg_bytes = build_white_bg_cover(
-        cutout_image=cutout_image,
+        cutout_image=cover_cutout_img,
         canvas_size=1200,
         padding_ratio=0.08,
         add_contact_shadow=shadow_enabled,
@@ -220,10 +272,11 @@ def generate_images_for_proposal(
         },
     )
 
-    # 3. Card Informativo 1 — Benefícios (HTML/CSS -> Playwright 1200x1200)
+    # 2. Card Informativo 1 — Benefícios (HTML/CSS -> Playwright 1200x1200)
+    _, benefits_cutout_png = _get_cutout_for_slot(MediaAssetType.INFO_CARD_BENEFITS)
     benefits_html = build_benefits_card_html(
         proposal=proposal,
-        cutout_png_bytes=cutout_png_bytes,
+        cutout_png_bytes=benefits_cutout_png,
         card_theme=resolved_theme,
     )
     benefits_png_bytes = render_html_to_image(
@@ -243,10 +296,11 @@ def generate_images_for_proposal(
         },
     )
 
-    # 4. Card Informativo 2 — Ficha Técnica (HTML/CSS -> Playwright 1200x1200)
+    # 3. Card Informativo 2 — Ficha Técnica (HTML/CSS -> Playwright 1200x1200)
+    _, specs_cutout_png = _get_cutout_for_slot(MediaAssetType.INFO_CARD_SPECS)
     specs_html = build_specs_card_html(
         proposal=proposal,
-        cutout_png_bytes=cutout_png_bytes,
+        cutout_png_bytes=specs_cutout_png,
         card_theme=resolved_theme,
     )
     specs_png_bytes = render_html_to_image(
@@ -266,10 +320,11 @@ def generate_images_for_proposal(
         },
     )
 
-    # 5. Card Informativo 3 — Conteúdo da Embalagem & Uso Prático (HTML/CSS -> Playwright 1200x1200)
+    # 4. Card Informativo 3 — Conteúdo da Embalagem & Uso Prático (HTML/CSS -> Playwright 1200x1200)
+    _, package_cutout_png = _get_cutout_for_slot(MediaAssetType.INFO_CARD_PACKAGE)
     package_html = build_package_card_html(
         proposal=proposal,
-        cutout_png_bytes=cutout_png_bytes,
+        cutout_png_bytes=package_cutout_png,
         card_theme=resolved_theme,
     )
     package_png_bytes = render_html_to_image(
@@ -289,12 +344,39 @@ def generate_images_for_proposal(
         },
     )
 
+    # 5. Card Informativo 4 — Compatibilidade & Tabela Técnica (HTML/CSS -> Playwright 1200x1200)
+    _, compat_cutout_png = _get_cutout_for_slot(
+        MediaAssetType.INFO_CARD_COMPATIBILITY
+    )
+    compat_html = build_compatibility_card_html(
+        proposal=proposal,
+        cutout_png_bytes=compat_cutout_png,
+        card_theme=resolved_theme,
+    )
+    compat_png_bytes = render_html_to_image(
+        html_content=compat_html,
+        width=1200,
+        height=1200,
+    )
+    compat_asset = _persist_media_asset(
+        proposal=proposal,
+        asset_type=MediaAssetType.INFO_CARD_COMPATIBILITY,
+        file_name=f"{ext_id}_card_compatibility_{resolved_theme}_1200x1200_p{proposal.pk}.png",
+        file_bytes=compat_png_bytes,
+        metadata={
+            **common_meta,
+            "engine": "playwright_chromium",
+            "template": "card_compatibility.html",
+        },
+    )
+
     assets = [
         cutout_asset,
         cover_asset,
         benefits_asset,
         specs_asset,
         package_asset,
+        compat_asset,
     ]
     _sync_proposal_media_assets_json(proposal, extra_options=common_meta)
     DailyQuotaLog.get_today().record_media_job(count=1)
@@ -317,6 +399,7 @@ def generate_videos_for_proposal(
         MediaAssetType.INFO_CARD_BENEFITS,
         MediaAssetType.INFO_CARD_SPECS,
         MediaAssetType.INFO_CARD_PACKAGE,
+        MediaAssetType.INFO_CARD_COMPATIBILITY,
     ]
     ready_images_map: dict[str, MediaAsset] = {
         a.asset_type: a
@@ -374,7 +457,6 @@ def generate_videos_for_proposal(
             ratio_slug = aspect_ratio.replace(":", "_")
             out_mp4 = tmp_dir / f"video_{ratio_slug}.mp4"
 
-            # Gera o arquivo .ass específico da resolução/MarginV do formato atual
             ratio_ass_path: Path | None = ass_path
             if ass_path is not None:
                 ratio_ass_path = tmp_dir / f"subs_{ratio_slug}.ass"

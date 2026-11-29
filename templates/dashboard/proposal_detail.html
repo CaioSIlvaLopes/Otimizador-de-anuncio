@@ -497,13 +497,13 @@
     </section>
   </div>
 
-  <!-- SEÇÃO ESTÚDIO DE MÍDIA INTERATIVO (UPLOAD DE FOTO + CAPA 1200x1200 + 3 CARDS + VÍDEOS 9:16 e 1:1) -->
+  <!-- SEÇÃO ESTÚDIO DE MÍDIA INTERATIVO V2 (BANCO DE FOTOS + PRESETS + CAPA 1200x1200 + 4 CARDS + VÍDEOS 9:16 e 1:1) -->
   <section id="sec-media-studio" class="media-studio surface--level-2" aria-label="Estúdio de Mídia">
     <div class="media-studio__header">
       <div>
-        <h2 class="media-studio__title">Estúdio de Mídia Local — Capa Fundo Branco, 3 Cards HTML &amp; Vídeos Curto (9:16 e 1:1)</h2>
+        <h2 class="media-studio__title">Estúdio de Mídia Local v2 — Capa Fundo Branco, 4 Cards HTML (MP072) &amp; Vídeos Curto (9:16 e 1:1)</h2>
         <div class="kpi-card__sub">
-          Ordem oficial de upload: 1º Capa Branca #FFFFFF &rarr; 2º Card Benefícios &rarr; 3º Card Ficha Técnica &rarr; 4º Card Conteúdo da Embalagem
+          Ordem oficial de upload: 1º Capa Branca #FFFFFF &rarr; 2º Card Benefícios &rarr; 3º Card Ficha Técnica &rarr; 4º Card Embalagem &rarr; 5º Card Compatibilidade &amp; Tabela
         </div>
       </div>
       <div class="action-bar__group">
@@ -516,10 +516,219 @@
       </div>
     </div>
 
+    <!-- BARRA TÁTIL DE PRESETS DE ESTÚDIO (ITEM 32 — TAREFA 2) -->
+    <div class="media-studio__controls" aria-label="Presets de Estúdio">
+      <input type="hidden" name="proposal_id" value="{{ proposal.pk }}">
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-studio-preset-select">Presets de Estúdio Salvos</label>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <select id="id-studio-preset-select" class="filter-bar__select" style="flex: 1;">
+            <option value="">-- Selecione um Preset para aplicar --</option>
+            {% for preset in studio_presets %}
+            <option
+              value="{{ preset.pk }}"
+              data-card-theme="{{ preset.card_theme }}"
+              data-rembg-model="{{ preset.rembg_model }}"
+              data-shadow="{% if preset.add_contact_shadow %}1{% else %}0{% endif %}"
+              data-voice="{{ preset.tts_voice }}"
+              data-rate="{{ preset.tts_rate }}"
+              data-motion="{{ preset.motion_style }}"
+              data-bgm-track-id="{{ preset.bgm_track_id|default:'' }}"
+              data-bgm-volume="{{ preset.bgm_volume }}"
+            >
+              {{ preset.name }} ({{ preset.card_theme }} | {{ preset.rembg_model }} | {{ preset.tts_voice }})
+            </option>
+            {% endfor %}
+          </select>
+          <button
+            type="button"
+            id="id-apply-preset-btn"
+            class="btn btn--outline-blue"
+          >
+            Aplicar Preset
+          </button>
+        </div>
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-new-preset-name">Salvar Configuração Atual como Preset</label>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <input
+            type="text"
+            id="id-new-preset-name"
+            name="name"
+            placeholder="Ex: Padrão Loja MP072 Claro"
+            class="form-control"
+            style="flex: 1;"
+          >
+          <button
+            type="submit"
+            formaction="{% url 'dashboard:studio_preset_save' %}"
+            formnovalidate
+            class="btn btn--outline-blue"
+          >
+            Salvar Preset
+          </button>
+        </div>
+      </div>
+
+      {% if studio_presets %}
+      <div class="media-studio__upload-box">
+        <span class="diff-field__label">Excluir Preset</span>
+        <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+          {% for preset in studio_presets %}
+          <button
+            type="submit"
+            formaction="{% url 'dashboard:studio_preset_delete' preset.pk %}"
+            formnovalidate
+            class="chip chip--warning"
+            style="cursor: pointer;"
+            title="Excluir preset {{ preset.name }}"
+          >
+            &times; {{ preset.name }}
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- MINI-GALERIA TÁTIL: BANCO DE FOTOS DO PRODUTO (ITEM 32 — TAREFA 1) -->
+    <div class="media-studio__controls" aria-label="Banco de Fotos do Produto">
+      <div class="media-studio__upload-box" style="flex: 1.4;">
+        <div class="diff-field__header">
+          <span class="diff-field__label">Banco de Fotos do Produto ({{ source_images|length }} foto(s) cadastrada(s))</span>
+          <button
+            type="button"
+            class="btn btn--outline-blue"
+            data-toggle-target="id-slot-image-selector"
+          >
+            Escolher Foto Específica por Peça (Opcional)
+          </button>
+        </div>
+
+        {% if source_images %}
+        <div class="thumb-grid" style="margin-top: 0.4rem;">
+          {% for src_photo in source_images %}
+          <div class="media-studio__card" style="padding: 0.5rem; width: 132px; align-items: center;">
+            <img
+              src="{{ src_photo.image.url }}"
+              alt="{{ src_photo.label|default:'Foto fonte' }}"
+              class="thumb-grid__img"
+              style="width: 78px; height: 78px;"
+            >
+            <span class="kpi-card__sub" style="text-align: center;">
+              #{{ src_photo.pk }} {{ src_photo.label|default:"Foto"|truncatechars:16 }}
+            </span>
+            {% if src_photo.is_primary %}
+            <span class="chip chip--selected" style="font-size: 0.65rem; padding: 0.1rem 0.45rem;">Principal</span>
+            {% endif %}
+            <button
+              type="submit"
+              formaction="{% url 'dashboard:proposal_source_photo_delete' proposal.pk src_photo.pk %}"
+              formnovalidate
+              class="btn btn--outline-orange"
+              style="padding: 0.2rem 0.55rem; font-size: 0.72rem;"
+            >
+              Remover
+            </button>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="kpi-card__sub">
+          Adicione múltiplos ângulos do produto (Frente, Detalhe, Embalagem/Acessórios) para escolher qual foto usar em cada card.
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-bank-source-photos">Adicionar Fotos ao Banco (Múltiplas)</label>
+        <input
+          type="file"
+          id="id-bank-source-photos"
+          name="source_photos"
+          accept="image/*"
+          multiple
+          class="form-control"
+        >
+        <div style="display: flex; gap: 0.5rem; margin-top: 0.4rem;">
+          <input
+            type="text"
+            name="label"
+            placeholder="Rótulo (ex: Frente, Acessórios)"
+            class="form-control"
+          >
+          <button
+            type="submit"
+            formaction="{% url 'dashboard:proposal_source_photos_upload' proposal.pk %}"
+            formnovalidate
+            class="btn btn--outline-blue"
+          >
+            + Subir Fotos
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SELETOR EXPANSÍVEL DE FOTO ESPECÍFICA POR PEÇA (ITEM 32 — TAREFA 1) -->
+    <div id="id-slot-image-selector" class="media-studio__controls" style="display: none;" aria-label="Seleção de Foto por Peça">
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-slot-cover">1º Capa Fundo Branco</label>
+        <select id="id-slot-cover" name="slot_cover_photo" class="filter-bar__select">
+          <option value="">Foto principal do anúncio</option>
+          {% for sp in source_images %}
+          <option value="{{ sp.pk }}">#{{ sp.pk }} — {{ sp.label|default:"Foto" }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-slot-benefits">2º Card Benefícios</label>
+        <select id="id-slot-benefits" name="slot_benefits_photo" class="filter-bar__select">
+          <option value="">Foto principal do anúncio</option>
+          {% for sp in source_images %}
+          <option value="{{ sp.pk }}">#{{ sp.pk }} — {{ sp.label|default:"Foto" }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-slot-specs">3º Card Ficha Técnica</label>
+        <select id="id-slot-specs" name="slot_specs_photo" class="filter-bar__select">
+          <option value="">Foto principal do anúncio</option>
+          {% for sp in source_images %}
+          <option value="{{ sp.pk }}">#{{ sp.pk }} — {{ sp.label|default:"Foto" }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-slot-package">4º Card Embalagem</label>
+        <select id="id-slot-package" name="slot_package_photo" class="filter-bar__select">
+          <option value="">Foto principal do anúncio</option>
+          {% for sp in source_images %}
+          <option value="{{ sp.pk }}">#{{ sp.pk }} — {{ sp.label|default:"Foto" }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-slot-compat">5º Card Compatibilidade</label>
+        <select id="id-slot-compat" name="slot_compat_photo" class="filter-bar__select">
+          <option value="">Foto principal do anúncio</option>
+          {% for sp in source_images %}
+          <option value="{{ sp.pk }}">#{{ sp.pk }} — {{ sp.label|default:"Foto" }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
     <div class="media-studio__controls">
       <div class="media-studio__upload-box">
         <label class="diff-field__label" for="id-proposal-source-image">
-          Foto Fonte do Produto (opcional — se vazio, reutiliza a foto do anúncio)
+          Foto Fonte Avulsa (opcional — se vazio, usa o Banco de Fotos ou a foto do anúncio)
         </label>
         <input
           type="file"
@@ -531,13 +740,19 @@
       </div>
 
       <div class="media-studio__upload-box">
-        <label class="diff-field__label" for="id-card-theme">Tema dos 3 Cards Informativos</label>
+        <label class="diff-field__label" for="id-card-theme">Tema dos 4 Cards Informativos</label>
         <select id="id-card-theme" name="card_theme" class="filter-bar__select">
-          <option value="light" {% if proposal.media_assets_json.studio_options.card_theme != 'dark' %}selected{% endif %}>
-            Claro (recomendado para produtos escuros/coloridos)
+          <option value="mp072_light" {% if proposal.media_assets_json.studio_options.card_theme == 'mp072_light' or not proposal.media_assets_json.studio_options.card_theme and listing.account.card_palette == 'mp072_light' %}selected{% endif %}>
+            MP072 Palladian Claro (#EEE9DF / #2C3B4D)
           </option>
-          <option value="dark" {% if proposal.media_assets_json.studio_options.card_theme == 'dark' %}selected{% endif %}>
-            Escuro (recomendado para produtos brancos/claros)
+          <option value="mp072_dark" {% if proposal.media_assets_json.studio_options.card_theme == 'mp072_dark' or not proposal.media_assets_json.studio_options.card_theme and listing.account.card_palette == 'mp072_dark' %}selected{% endif %}>
+            MP072 Abyssal Escuro (#1B2632 / #FFB162)
+          </option>
+          <option value="light" {% if proposal.media_assets_json.studio_options.card_theme == 'light' or not proposal.media_assets_json.studio_options.card_theme and listing.account.card_palette == 'light' %}selected{% endif %}>
+            Claro Clean (produtos escuros/coloridos)
+          </option>
+          <option value="dark" {% if proposal.media_assets_json.studio_options.card_theme == 'dark' or not proposal.media_assets_json.studio_options.card_theme and listing.account.card_palette == 'dark' %}selected{% endif %}>
+            Escuro Técnico (produtos brancos/claros)
           </option>
         </select>
       </div>
@@ -562,6 +777,7 @@
         <label class="checkbox-row">
           <input
             type="checkbox"
+            id="id-add-contact-shadow"
             name="add_contact_shadow"
             value="1"
             {% if proposal.media_assets_json.studio_options.add_contact_shadow != False %}checked{% endif %}
@@ -578,14 +794,14 @@
           formaction="{% url 'dashboard:proposal_generate_images' proposal.pk %}"
           class="btn btn--primary"
           formnovalidate
-          data-loading-text="Gerando Capa e 3 Cards (rembg + Playwright)..."
+          data-loading-text="Gerando Capa e 4 Cards (rembg + Playwright)..."
         >
-          Gerar / Regenerar Capa e Cards (1200x1200)
+          Gerar / Regenerar Capa e 4 Cards (1200x1200)
         </button>
       </div>
     </div>
 
-    <!-- CONTROLES DE ACABAMENTO DOS VÍDEOS (ITEM 27: VOZ, RITMO, KEN BURNS, TRILHA BGM) -->
+    <!-- CONTROLES DE ACABAMENTO DOS VÍDEOS (ITENS 27 e 32: VOZ, RITMO, KEN BURNS, BIBLIOTECA BGM) -->
     <div class="media-studio__controls">
       <div class="media-studio__upload-box">
         <label class="diff-field__label" for="id-tts-voice">Voz PT-BR (edge-tts Neural)</label>
@@ -615,7 +831,22 @@
       </div>
 
       <div class="media-studio__upload-box">
-        <label class="diff-field__label" for="id-bgm-file">Trilha Sonora de Fundo (MP3/WAV opcional)</label>
+        <label class="diff-field__label" for="id-bgm-track-select">Biblioteca de Trilhas BGM</label>
+        <select id="id-bgm-track-select" name="bgm_track_id" class="filter-bar__select">
+          <option value="">-- Sem trilha da biblioteca (ou subir nova ao lado) --</option>
+          {% for track in audio_tracks %}
+          <option
+            value="{{ track.pk }}"
+            {% if proposal.media_assets_json.bgm_track_id == track.pk %}selected{% endif %}
+          >
+            {{ track.name }} (#{{ track.pk }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-bgm-file">Subir Nova Trilha BGM (salva na biblioteca)</label>
         <input
           type="file"
           id="id-bgm-file"

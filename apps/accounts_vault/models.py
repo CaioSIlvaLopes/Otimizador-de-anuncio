@@ -1,4 +1,4 @@
-"""Model MarketplaceAccount com cofre Fernet de tokens OAuth e Circuit-Breaker."""
+"""Model MarketplaceAccount com cofre Fernet de tokens OAuth, Circuit-Breaker e Identidade Visual por Loja."""
 from datetime import timedelta
 
 from django.db import models
@@ -15,8 +15,17 @@ class ChannelChoices(models.TextChoices):
     TIKTOK_SHOP = "TIKTOK_SHOP", "TikTok Shop"
 
 
+class CardPaletteChoices(models.TextChoices):
+    """Paletas visuais disponíveis para os 4 cards informativos 1200x1200 da loja."""
+
+    LIGHT = "light", "Claro Clean"
+    DARK = "dark", "Escuro Técnico"
+    MP072_LIGHT = "mp072_light", "MP072 Palladian Claro"
+    MP072_DARK = "mp072_dark", "MP072 Abyssal Escuro"
+
+
 class MarketplaceAccount(models.Model):
-    """Conta de loja conectada a um marketplace com tokens criptografados e circuit-breaker."""
+    """Conta de loja conectada a um marketplace com tokens criptografados, circuit-breaker e identidade visual."""
 
     CIRCUIT_BREAKER_THRESHOLD = 3
 
@@ -32,7 +41,7 @@ class MarketplaceAccount(models.Model):
         default=ChannelChoices.MERCADO_LIVRE,
     )
     seller_id = models.CharField(
-        "Seller IDExterno",
+        "Seller ID Externo",
         max_length=100,
         blank=True,
         help_text="Preenchido automaticamente com o user_id do marketplace após OAuth.",
@@ -66,6 +75,25 @@ class MarketplaceAccount(models.Model):
         "Última Mensagem de Erro",
         blank=True,
         default="",
+    )
+    brand_logo = models.ImageField(
+        "Logo da Loja (Cards Informativos)",
+        upload_to="uploads/store_logos/",
+        blank=True,
+        null=True,
+    )
+    card_palette = models.CharField(
+        "Paleta Padrão dos Cards (1200x1200)",
+        max_length=24,
+        choices=CardPaletteChoices.choices,
+        default=CardPaletteChoices.MP072_LIGHT,
+    )
+    brand_tagline = models.CharField(
+        "Tagline / Assinatura nos Cards",
+        max_length=80,
+        blank=True,
+        default="",
+        help_text="Exibida discretamente apenas nos 4 cards informativos (nunca na capa branca).",
     )
     is_active = models.BooleanField(
         "Ativa",

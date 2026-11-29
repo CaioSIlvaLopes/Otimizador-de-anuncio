@@ -18,7 +18,11 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from apps.accounts_vault.models import ChannelChoices, MarketplaceAccount
+from apps.accounts_vault.models import (
+    CardPaletteChoices,
+    ChannelChoices,
+    MarketplaceAccount,
+)
 from apps.agents.pipeline import (
     OptimizationPipelineService,
     evaluate_proposal_seo_metrics,
@@ -57,7 +61,13 @@ from apps.marketplaces.exceptions import (
     WriteDisabledError,
 )
 from apps.marketplaces.sanitizer import FORBIDDEN_ATTRIBUTE_IDS
-from apps.media_studio.models import MediaAssetStatus, MediaAssetType
+from apps.media_studio.models import (
+    AudioTrack,
+    ListingSourceImage,
+    MediaAssetStatus,
+    MediaAssetType,
+    StudioPreset,
+)
 from apps.media_studio.services.exporter import build_proposal_kit_zip
 from apps.media_studio.services.pipeline import (
     generate_images_for_proposal,
@@ -833,11 +843,222 @@ def catalog_import_listings(request: HttpRequest) -> HttpResponse:
 
 @dashboard_staff_required
 @require_POST
+def proposal_source_photos_upload(
+    request: HttpRequest,
+    proposal_id: int,
+) -> HttpResponse:
+    """Recebe upload de 1 ou múltiplas fotos fonte para o Banco de Fotos do Produto (ListingSourceImage)."""
+    proposal = get_object_or_404(
+        OptimizationProposal.objects.select_related("listing"),
+        pk=proposal_id,
+    )
+    listing = proposal.listing
+    uploaded_files = (
+        request.FILES.getlist("source_photos")
+        or request.FILES.getlist("source_photo")
+    )
+    label = request.POST.get("label", "").strip()[:80]
+    mark_primary = request.POST.get("is_primary") in ("on", "true", "1")
+
+    if not uploaded_files:
+        messages.warning(
+            request,
+            "Selecione ao menos uma imagem para adicionar ao Banco de Fotos do produto.",
+        )
+        return redirect(
+            f"{reverse('dashboard:proposal_detail', args=[proposal.pk])}#sec-media-studio"
+        )
+
+    existing_count = listing.source_images.count()
+    if mark_primary:
+        listing.source_images.update(is_primary=False)
+
+    created_count = 0
+    for idx, img_file in enumerate(uploaded_files):
+        is_first_primary = (idx == 0) and (mark_primary or existing_count == 0)
+        item_label = label or Path(str(getattr(img_file, "name", "Foto"))).stem[:80]
+        ListingSourceImage.objects.create(
+            listing=listing,
+            image=img_file,
+            label=item_label,
+            is_primary=is_first_primary,
+        )
+        created_count += 1
+
+    messages.success(
+        request,
+        f"{created_count} foto(s) adicionada(s) ao Banco de Fotos do anúncio {listing.external_id}!",
+    )
+    return redirect(
+        f"{reverse('dashboard:proposal_detail', args=[proposal.pk])}#sec-media-studio"
+    )
+
+
+@dashboard_staff_required
+@require_POST
+def proposal_source_photo_delete(
+    request: HttpRequest,
+    proposal_id: int,
+    photo_id: int,
+) -> HttpResponse:
+    """Remove uma foto fonte do Banco de Fotos garantindo vínculo com proposal.listing."""
+    proposal = get_object_or_404(
+        OptimizationProposal.objects.select_related("listing"),
+        pk=proposal_id,
+    )
+    photo = get_object_or_404(
+        ListingSourceImage,
+        pk=photo_id,
+        listing=proposal.listing,
+    )
+    photo_label = photo.label or f"#{photo.pk}"
+    photo.delete()
+    messages.info(
+        request,
+        f"Foto '{photo_label}' removida do Banco de Fotos do produto.",
+    )
+    return redirect(
+        f"{reverse('dashboard:proposal_detail', args=[proposal.pk])}#sec-media-studio"
+    )
+
+
+@dashboard_staff_required
+@require_POST
+def studio_preset_save(request: HttpRequest) -> HttpResponse:
+    """Salva ou atualiza um StudioPreset reutilizável de configurações de Capa, Cards e Vídeos."""
+    name = request.POST.get("name", "").strip()[:80]
+    proposal_id_raw = request.POST.get("proposal_id", "").strip()
+    redirect_url = (
+        f"{reverse('dashboard:proposal_detail', args=[int(proposal_id_raw)])}#sec-media-studio"
+        if proposal_id_raw.isdigit()
+        else reverse("dashboard:queue")
+    )
+
+    if not name:
+        messages.error(request, "Informe um nome para salvar o Preset de Estúdio.")
+        return redirect(redirect_url)
+
+    card_theme = request.POST.get("card_theme", "mp072_light").strip() or "mp072_light"
+    rembg_model = request.POST.get("rembg_model", "silueta").strip() or "silueta"
+    add_contact_shadow = request.POST.get("add_contact_shadow", "1") in (
+        "on",
+        "true",
+        "1",
+    )
+    tts_voice = (
+        request.POST.get("tts_voice")
+        or request.POST.get("voice")
+        or "pt-BR-FranciscaNeural"
+    ).strip()
+    tts_rate = (
+        request.POST.get("tts_rate")
+        or request.POST.get("rate")
+        or "+8%"
+    ).strip()
+    motion_style = request.POST.get("motion_style", "ken_burns").strip() or "ken_burns"
+
+    raw_vol = request.POST.get("bgm_volume", "0.12").strip()
+    try:
+        bgm_volume = max(0.05, min(0.30, float(raw_vol)))
+    except ValueError:
+        bgm_volume = 0.12
+
+    bgm_track_id_raw = request.POST.get("bgm_track_id", "").strip()
+    bgm_track = (
+        AudioTrack.objects.filter(pk=int(bgm_track_id_raw)).first()
+        if bgm_track_id_raw.isdigit()
+        else None
+    )
+
+    preset, created = StudioPreset.objects.update_or_create(
+        name=name,
+        defaults={
+            "card_theme": card_theme,
+            "rembg_model": rembg_model,
+            "add_contact_shadow": add_contact_shadow,
+            "tts_voice": tts_voice,
+            "tts_rate": tts_rate,
+            "motion_style": motion_style,
+            "bgm_track": bgm_track,
+            "bgm_volume": bgm_volume,
+        },
+    )
+    verb = "criado" if created else "atualizado"
+    messages.success(
+        request,
+        f"Preset de Estúdio '{preset.name}' {verb} com sucesso!",
+    )
+    return redirect(redirect_url)
+
+
+@dashboard_staff_required
+@require_POST
+def studio_preset_delete(request: HttpRequest, preset_id: int) -> HttpResponse:
+    """Exclui um StudioPreset salvo."""
+    preset = get_object_or_404(StudioPreset, pk=preset_id)
+    preset_name = preset.name
+    preset.delete()
+
+    proposal_id_raw = (
+        request.POST.get("proposal_id")
+        or request.GET.get("proposal_id")
+        or ""
+    ).strip()
+    redirect_url = (
+        f"{reverse('dashboard:proposal_detail', args=[int(proposal_id_raw)])}#sec-media-studio"
+        if proposal_id_raw.isdigit()
+        else reverse("dashboard:queue")
+    )
+    messages.info(request, f"Preset de Estúdio '{preset_name}' removido.")
+    return redirect(redirect_url)
+
+
+def _resolve_slot_image_map_from_post(
+    request: HttpRequest,
+    proposal: OptimizationProposal,
+) -> dict[str, str]:
+    """Mapeia selects de fotos específicas por peça (ID de ListingSourceImage ou path) para caminhos em disco."""
+    field_to_asset: list[tuple[str, str]] = [
+        ("slot_cover_photo", MediaAssetType.WHITE_BG_COVER),
+        ("slot_benefits_photo", MediaAssetType.INFO_CARD_BENEFITS),
+        ("slot_specs_photo", MediaAssetType.INFO_CARD_SPECS),
+        ("slot_package_photo", MediaAssetType.INFO_CARD_PACKAGE),
+        ("slot_compat_photo", MediaAssetType.INFO_CARD_COMPATIBILITY),
+    ]
+    source_imgs_by_id = {
+        str(img.pk): img
+        for img in proposal.listing.source_images.all()
+        if img.image
+    }
+    slot_map: dict[str, str] = {}
+    for post_key, asset_type in field_to_asset:
+        raw_val = (
+            request.POST.get(post_key)
+            or request.POST.get(f"{post_key}_id")
+            or ""
+        ).strip()
+        if not raw_val:
+            continue
+        if raw_val in source_imgs_by_id:
+            try:
+                img_path = source_imgs_by_id[raw_val].image.path
+                if Path(img_path).exists():
+                    slot_map[asset_type] = img_path
+            except Exception:
+                continue
+        elif Path(raw_val).exists() and Path(raw_val).is_file():
+            slot_map[asset_type] = raw_val
+    return slot_map
+
+
+@dashboard_staff_required
+@require_POST
 def proposal_generate_images(request: HttpRequest, proposal_id: int) -> HttpResponse:
-    """Recebe upload opcional de foto real, tema/modelo/sombra e gera Capa 1200x1200 + 3 Cards."""
+    """Recebe upload opcional de foto real, fotos por peça, tema/modelo/sombra e gera Capa 1200x1200 + 4 Cards."""
     proposal = get_object_or_404(
         OptimizationProposal.objects.select_related(
             "listing",
+            "listing__account",
             "baseline_snapshot",
         ),
         pk=proposal_id,
@@ -873,7 +1094,8 @@ def proposal_generate_images(request: HttpRequest, proposal_id: int) -> HttpResp
         if Path(candidate_path).exists():
             source_image_path = candidate_path
 
-    card_theme = request.POST.get("card_theme", "light").strip() or "light"
+    default_palette = getattr(proposal.listing.account, "card_palette", "light") or "light"
+    card_theme = request.POST.get("card_theme", "").strip() or default_palette
     rembg_model = request.POST.get("rembg_model", "").strip() or None
     if "shadow_form_present" in request.POST:
         add_contact_shadow = request.POST.get("add_contact_shadow") in (
@@ -888,6 +1110,8 @@ def proposal_generate_images(request: HttpRequest, proposal_id: int) -> HttpResp
             "1",
         )
 
+    slot_image_map = _resolve_slot_image_map_from_post(request, proposal)
+
     try:
         assets = generate_images_for_proposal(
             proposal=proposal,
@@ -896,10 +1120,11 @@ def proposal_generate_images(request: HttpRequest, proposal_id: int) -> HttpResp
             card_theme=card_theme,
             rembg_model=rembg_model,
             add_contact_shadow=add_contact_shadow,
+            slot_image_map=slot_image_map or None,
         )
         messages.success(
             request,
-            f"Capa Fundo Branco 1200x1200 e 3 Cards Informativos ({len(assets)} ativos, tema '{card_theme}') gerados com sucesso!",
+            f"Capa Fundo Branco 1200x1200 e 4 Cards Informativos ({len(assets)} ativos, tema '{card_theme}') gerados com sucesso!",
         )
     except Exception as exc:
         messages.error(
@@ -954,15 +1179,32 @@ def proposal_generate_videos(request: HttpRequest, proposal_id: int) -> HttpResp
 
     bgm_path: str | None = None
     uploaded_bgm = request.FILES.get("bgm_file") or request.FILES.get("bgm")
+    bgm_track_id_raw = request.POST.get("bgm_track_id", "").strip()
+
     if uploaded_bgm:
-        abs_bgm, url_bgm = _save_uploaded_bgm_file(uploaded_bgm)
-        bgm_path = abs_bgm
+        track_name = (
+            request.POST.get("bgm_track_name", "").strip()
+            or Path(str(getattr(uploaded_bgm, "name", "Trilha BGM"))).stem
+            or "Trilha BGM"
+        )[:100]
+        saved_track = AudioTrack.objects.create(
+            name=track_name,
+            audio_file=uploaded_bgm,
+        )
+        bgm_path = str(Path(saved_track.audio_file.path))
         proposal.media_assets_json = {
             **(proposal.media_assets_json or {}),
-            "uploaded_bgm_path": abs_bgm,
-            "uploaded_bgm_url": url_bgm,
+            "uploaded_bgm_path": bgm_path,
+            "uploaded_bgm_url": saved_track.audio_file.url,
+            "bgm_track_id": saved_track.pk,
         }
         proposal.save(update_fields=["media_assets_json", "updated_at"])
+    elif bgm_track_id_raw.isdigit():
+        selected_track = AudioTrack.objects.filter(pk=int(bgm_track_id_raw)).first()
+        if selected_track and selected_track.audio_file:
+            candidate_track_path = str(Path(selected_track.audio_file.path))
+            if Path(candidate_track_path).exists():
+                bgm_path = candidate_track_path
     elif isinstance(proposal.media_assets_json, dict) and proposal.media_assets_json.get(
         "uploaded_bgm_path"
     ):
@@ -1183,6 +1425,7 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
         MediaAssetType.INFO_CARD_BENEFITS,
         MediaAssetType.INFO_CARD_SPECS,
         MediaAssetType.INFO_CARD_PACKAGE,
+        MediaAssetType.INFO_CARD_COMPATIBILITY,
         MediaAssetType.CUTOUT_PNG,
     }
     video_types = {
@@ -1248,12 +1491,13 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
         proposal.proposed_title or listing.original_title
     )
 
-    # Galeria ordenada para o Simulador de Vitrine Comprador (Capa Branca -> 3 Cards -> Fallback original)
+    # Galeria ordenada para o Simulador de Vitrine Comprador (Capa Branca -> 4 Cards -> Fallback original)
     storefront_order = [
         MediaAssetType.WHITE_BG_COVER,
         MediaAssetType.INFO_CARD_BENEFITS,
         MediaAssetType.INFO_CARD_SPECS,
         MediaAssetType.INFO_CARD_PACKAGE,
+        MediaAssetType.INFO_CARD_COMPATIBILITY,
     ]
     latest_img_by_type: dict[str, str] = {}
     for img_asset in studio_image_assets:
@@ -1365,6 +1609,12 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
         "active_compare_with": active_compare_with,
         "prev_proposal_id": prev_proposal_id,
         "next_pending_proposal_id": next_pending_proposal_id,
+        "source_images": list(listing.source_images.all()),
+        "audio_tracks": list(AudioTrack.objects.all()),
+        "studio_presets": list(
+            StudioPreset.objects.select_related("bgm_track").all()
+        ),
+        "card_palette_choices": CardPaletteChoices.choices,
     }
     return render(request, "dashboard/proposal_detail.html", context)
 
@@ -1439,6 +1689,10 @@ def accounts_list(request: HttpRequest) -> HttpResponse:
                 "consecutive_errors": acc.consecutive_errors,
                 "is_paused_by_circuit_breaker": acc.is_paused_by_circuit_breaker,
                 "last_error_message": acc.last_error_message,
+                "brand_logo_url": acc.brand_logo.url if acc.brand_logo else "",
+                "card_palette": acc.card_palette,
+                "card_palette_display": acc.get_card_palette_display(),
+                "brand_tagline": acc.brand_tagline,
                 "is_active": acc.is_active,
             }
         )
@@ -1447,6 +1701,7 @@ def accounts_list(request: HttpRequest) -> HttpResponse:
         **_base_dashboard_context(active_nav="accounts"),
         "account_rows": account_rows,
         "channel_choices": ChannelChoices.choices,
+        "card_palette_choices": CardPaletteChoices.choices,
     }
     return render(request, "dashboard/accounts.html", context)
 
@@ -1484,22 +1739,37 @@ def account_create(request: HttpRequest) -> HttpResponse:
 @dashboard_staff_required
 @require_POST
 def account_update(request: HttpRequest, account_id: int) -> HttpResponse:
-    """Atualiza nome, max_daily_patches e is_active de uma MarketplaceAccount."""
+    """Atualiza nome, max_daily_patches, is_active e identidade visual (brand_logo, card_palette, brand_tagline)."""
     acc = get_object_or_404(MarketplaceAccount, pk=account_id)
     name = request.POST.get("name", "").strip()
     raw_max = request.POST.get("max_daily_patches", "").strip()
     is_active = request.POST.get("is_active") in ("on", "true", "1")
+    card_palette = request.POST.get("card_palette", "").strip()
+    brand_tagline = request.POST.get("brand_tagline", "").strip()
 
     if name:
         acc.name = name[:120]
     if raw_max.isdigit() and int(raw_max) > 0:
         acc.max_daily_patches = int(raw_max)
+
+    valid_palettes = {code for code, _ in CardPaletteChoices.choices}
+    if card_palette in valid_palettes:
+        acc.card_palette = card_palette
+    if "brand_tagline" in request.POST:
+        acc.brand_tagline = brand_tagline[:80]
+
+    uploaded_logo = request.FILES.get("brand_logo")
+    if uploaded_logo:
+        acc.brand_logo = uploaded_logo
+    elif request.POST.get("clear_brand_logo") in ("on", "true", "1"):
+        acc.brand_logo = None
+
     acc.is_active = is_active
-    acc.save(update_fields=["name", "max_daily_patches", "is_active", "updated_at"])
+    acc.save()
 
     messages.success(
         request,
-        f"Configurações da conta '{acc.name}' atualizadas com sucesso.",
+        f"Configurações e identidade visual da conta '{acc.name}' atualizadas com sucesso.",
     )
     return redirect("dashboard:accounts_list")
 

@@ -24,6 +24,7 @@ from apps.media_studio.models import (
 )
 from apps.media_studio.services.card_studio import (
     build_benefits_card_html,
+    build_compatibility_card_html,
     build_package_card_html,
     build_specs_card_html,
 )
@@ -268,7 +269,7 @@ class MediaStudioPhase4ATests(TestCase):
             add_contact_shadow=True,
         )
 
-        self.assertEqual(len(assets), 5)
+        self.assertEqual(len(assets), 6)
         asset_types = {a.asset_type for a in assets}
         self.assertEqual(
             asset_types,
@@ -278,6 +279,7 @@ class MediaStudioPhase4ATests(TestCase):
                 MediaAssetType.INFO_CARD_BENEFITS,
                 MediaAssetType.INFO_CARD_SPECS,
                 MediaAssetType.INFO_CARD_PACKAGE,
+                MediaAssetType.INFO_CARD_COMPATIBILITY,
             },
         )
         for asset in assets:
@@ -290,7 +292,7 @@ class MediaStudioPhase4ATests(TestCase):
 
         self.proposal.refresh_from_db()
         self.assertIn("assets", self.proposal.media_assets_json)
-        self.assertEqual(len(self.proposal.media_assets_json["assets"]), 5)
+        self.assertEqual(len(self.proposal.media_assets_json["assets"]), 6)
 
         quota = DailyQuotaLog.get_today()
         self.assertEqual(quota.media_jobs_run, 1)
@@ -515,6 +517,20 @@ class MediaStudioPhase4ATests(TestCase):
             save=True,
         )
 
+        card_compat = MediaAsset.objects.create(
+            proposal=self.proposal,
+            asset_type=MediaAssetType.INFO_CARD_COMPATIBILITY,
+            status=MediaAssetStatus.READY,
+            width=1200,
+            height=1200,
+            file_size_bytes=512,
+        )
+        card_compat.file.save(
+            "card_compat_kit.png",
+            ContentFile(_make_fake_png_bytes(100, 100)),
+            save=True,
+        )
+
         vid_9_16 = MediaAsset.objects.create(
             proposal=self.proposal,
             asset_type=MediaAssetType.VIDEO_VERTICAL_9_16,
@@ -542,7 +558,8 @@ class MediaStudioPhase4ATests(TestCase):
             self.assertIn("README_ORDEM_ENVIO.txt", names)
             self.assertIn("01_capa_fundo_branco_1200x1200.jpg", names)
             self.assertIn("02_card_beneficios_1200x1200.png", names)
-            self.assertIn("05_video_9_16_ml_tiktok.mp4", names)
+            self.assertIn("05_card_compatibilidade_1200x1200.png", names)
+            self.assertIn("06_video_9_16_ml_tiktok.mp4", names)
 
             copy_txt = zf.read("00_copy_e_ficha.txt").decode("utf-8")
             self.assertIn(self.proposal.proposed_title, copy_txt)
@@ -554,3 +571,76 @@ class MediaStudioPhase4ATests(TestCase):
             readme_txt = zf.read("README_ORDEM_ENVIO.txt").decode("utf-8")
             self.assertIn("01_capa_fundo_branco_1200x1200.jpg", readme_txt)
             self.assertIn("WeDrop", readme_txt)
+
+    @patch("apps.media_studio.services.card_studio.sync_playwright")
+    @patch("apps.media_studio.services.cover_studio.rembg.remove")
+    def test_slot_image_map_rembg_cache_per_unique_photo_and_compatibility_card_mp072_themes(
+        self,
+        mock_rembg_remove: MagicMock,
+        mock_sync_playwright: MagicMock,
+    ) -> None:
+        """Item 32: valida temas mp072_light/mp072_dark, tagline nos cards e cache rembg por foto única em slot_image_map."""
+        self.account.card_palette = "mp072_dark"
+        self.account.brand_tagline = "Envio Rápido • Garantia de Qualidade"
+        self.account.save()
+
+        self.proposal.extracted_facts_json = {
+            **self.proposal.extracted_facts_json,
+            "compatibility": [
+                "Alho, cebola e ervas frescas",
+                "Recarga em qualquer porta USB 5V",
+            ],
+        }
+        self.proposal.save()
+
+        cutout_img = Image.open(BytesIO(_make_fake_cutout_rgba_bytes())).convert("RGBA")
+        cutout_png = save_cutout_png(cutout_img)
+
+        for mp_theme in ("mp072_light", "mp072_dark"):
+            compat_html = build_compatibility_card_html(
+                self.proposal,
+                cutout_png,
+                card_theme=mp_theme,
+            )
+            self.assertIn(f'class="theme-{mp_theme}"', compat_html)
+            self.assertIn("Alho, cebola e ervas frescas", compat_html)
+            self.assertIn("Envio Rápido • Garantia de Qualidade", compat_html)
+            self.assertNotIn("SELLER_SKU", compat_html)
+            self.assertNotIn("WD-PROC-250", compat_html)
+            self.assertNotIn("None", compat_html)
+
+        # Testa cache em memória de rembg: 4 peças usam photo_a e 1 peça (PACKAGE) usa photo_b -> rembg roda só 2 vezes!
+        mock_rembg_remove.return_value = _make_fake_cutout_rgba_bytes()
+        mock_page = MagicMock()
+        mock_page.screenshot.return_value = _make_fake_png_bytes(1200, 1200)
+        mock_browser = MagicMock()
+        mock_browser.new_page.return_value = mock_page
+        mock_pw_ctx = MagicMock()
+        mock_pw_ctx.chromium.launch.return_value = mock_browser
+        mock_sync_playwright.return_value.__enter__.return_value = mock_pw_ctx
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            photo_a = Path(tmp_dir) / "angulo_frente.png"
+            photo_b = Path(tmp_dir) / "angulo_embalagem.png"
+            photo_a.write_bytes(_make_fake_png_bytes(500, 500))
+            photo_b.write_bytes(_make_fake_png_bytes(500, 500))
+
+            assets = generate_images_for_proposal(
+                proposal=self.proposal,
+                source_image_path=str(photo_a),
+                card_theme=None,  # Deve herdar self.account.card_palette ("mp072_dark")
+                slot_image_map={
+                    MediaAssetType.WHITE_BG_COVER: str(photo_a),
+                    MediaAssetType.INFO_CARD_BENEFITS: str(photo_a),
+                    MediaAssetType.INFO_CARD_SPECS: str(photo_a),
+                    MediaAssetType.INFO_CARD_PACKAGE: str(photo_b),
+                    MediaAssetType.INFO_CARD_COMPATIBILITY: str(photo_a),
+                },
+            )
+            self.assertEqual(len(assets), 6)
+            self.assertEqual(mock_rembg_remove.call_count, 2)
+            for asset in assets:
+                self.assertEqual(
+                    asset.metadata_json.get("card_theme"),
+                    "mp072_dark",
+                )

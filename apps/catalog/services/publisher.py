@@ -20,6 +20,7 @@ IMAGE_UPLOAD_PRIORITY: tuple[str, ...] = (
     MediaAssetType.INFO_CARD_BENEFITS,
     MediaAssetType.INFO_CARD_SPECS,
     MediaAssetType.INFO_CARD_PACKAGE,
+    MediaAssetType.INFO_CARD_COMPATIBILITY,
 )
 
 VIDEO_ASSET_TYPES: tuple[str, ...] = (

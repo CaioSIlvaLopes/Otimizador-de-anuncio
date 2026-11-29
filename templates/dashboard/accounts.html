@@ -123,6 +123,19 @@
           {{ acc.patches_today }} / {{ acc.max_daily_patches }} patches
         </strong>
       </div>
+
+      <div class="account-card__metric-item">
+        <span class="kpi-card__label">Identidade Visual dos Cards (1200x1200)</span>
+        <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+          {% if acc.brand_logo_url %}
+          <img src="{{ acc.brand_logo_url }}" alt="Logo {{ acc.name }}" class="catalog-thumb" style="width: 40px; height: 40px; object-fit: contain;">
+          {% endif %}
+          <span class="chip chip--selected">{{ acc.card_palette_display }}</span>
+          {% if acc.brand_tagline %}
+          <span class="kpi-card__sub">"{{ acc.brand_tagline }}"</span>
+          {% endif %}
+        </div>
+      </div>
     </div>
 
     {% if acc.last_error_message %}
@@ -180,9 +193,15 @@
       {% endif %}
     </div>
 
-    <!-- EDIÇÃO INLINE DE CONFIGURAÇÕES DA CONTA -->
+    <!-- EDIÇÃO INLINE DE CONFIGURAÇÕES E IDENTIDADE VISUAL DA CONTA -->
     <div id="id-edit-acc-{{ acc.id }}" class="inline-editor" style="display: none;">
-      <form method="post" action="{% url 'dashboard:account_update' acc.id %}" class="filter-bar__form">
+      <form
+        method="post"
+        action="{% url 'dashboard:account_update' acc.id %}"
+        enctype="multipart/form-data"
+        class="filter-bar__form"
+        style="flex-wrap: wrap;"
+      >
         {% csrf_token %}
         <div class="filter-bar__group">
           <label class="filter-bar__label" for="id-acc-name-{{ acc.id }}">Nome da Loja</label>
@@ -207,6 +226,39 @@
             max="1000"
             class="form-control"
             required
+          >
+        </div>
+
+        <div class="filter-bar__group">
+          <label class="filter-bar__label" for="id-acc-palette-{{ acc.id }}">Paleta dos Cards 1200x1200</label>
+          <select id="id-acc-palette-{{ acc.id }}" name="card_palette" class="filter-bar__select">
+            {% for p_code, p_label in card_palette_choices %}
+            <option value="{{ p_code }}" {% if acc.card_palette == p_code %}selected{% endif %}>{{ p_label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="filter-bar__group">
+          <label class="filter-bar__label" for="id-acc-tagline-{{ acc.id }}">Tagline / Assinatura nos Cards</label>
+          <input
+            type="text"
+            id="id-acc-tagline-{{ acc.id }}"
+            name="brand_tagline"
+            value="{{ acc.brand_tagline }}"
+            maxlength="80"
+            placeholder="Ex: Envio Rápido • Garantia de Qualidade"
+            class="form-control"
+          >
+        </div>
+
+        <div class="filter-bar__group">
+          <label class="filter-bar__label" for="id-acc-logo-{{ acc.id }}">Logo da Loja (Apenas nos 4 Cards)</label>
+          <input
+            type="file"
+            id="id-acc-logo-{{ acc.id }}"
+            name="brand_logo"
+            accept="image/*"
+            class="form-control"
           >
         </div>
 

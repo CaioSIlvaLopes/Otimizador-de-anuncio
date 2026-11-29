@@ -423,7 +423,7 @@ class GovernanceTests(TestCase):
             follow=True,
         )
         self.assertEqual(res.status_code, 200)
-        self.assertContains(res, "Capa Fundo Branco 1200x1200 e 3 Cards Informativos")
+        self.assertContains(res, "Capa Fundo Branco 1200x1200 e 4 Cards Informativos")
         mock_gen_images.assert_called_once()
         called_kwargs = mock_gen_images.call_args.kwargs
         self.assertIsNotNone(called_kwargs["source_image_path"])
@@ -1215,3 +1215,143 @@ class GovernanceTests(TestCase):
         self.assertContains(detail_res, "id-next-proposal-link")
         self.assertContains(detail_res, "id-shortcuts-modal")
         self.assertContains(detail_res, "Atalhos de Teclado — Modo Revisão Rápida")
+
+    @patch("apps.governance.views.generate_videos_for_proposal")
+    def test_item32_source_photos_studio_presets_audio_track_and_store_branding(
+        self,
+        mock_gen_videos: MagicMock,
+    ) -> None:
+        """Item 32: valida ListingSourceImage upload/delete, StudioPreset save/delete, AudioTrack BGM e branding da loja."""
+        from apps.media_studio.models import AudioTrack, ListingSourceImage, StudioPreset
+
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="studio_v2_op",
+            email="v2studio@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        acc = MarketplaceAccount.objects.create(
+            name="ML Studio v2 Store",
+            channel=ChannelChoices.MERCADO_LIVRE,
+            seller_id="515151",
+        )
+        listing = Listing.objects.create(
+            account=acc,
+            external_id="MLB_STUDIO_V2",
+            original_title="Produto Estúdio v2",
+            status=ListingStatus.REVIEW,
+        )
+        snap = ListingSnapshot.objects.create(
+            listing=listing,
+            raw_item_json={"id": "MLB_STUDIO_V2"},
+            raw_description_json={},
+            category_attributes_json=[],
+            is_baseline=True,
+        )
+        proposal = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snap,
+            proposed_title="Produto Estúdio v2 Otimizado",
+            proposed_description="Descrição v2",
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+
+        # 1. Upload múltiplo de ListingSourceImage
+        p_front = _build_in_memory_jpeg("frente_v2.jpg")
+        p_detail = _build_in_memory_jpeg("detalhe_v2.jpg")
+        up_res = self.client.post(
+            reverse("dashboard:proposal_source_photos_upload", args=[proposal.pk]),
+            {
+                "label": "Frente & Detalhe",
+                "source_photos": [p_front, p_detail],
+            },
+        )
+        self.assertEqual(up_res.status_code, 302)
+        self.assertEqual(
+            ListingSourceImage.objects.filter(listing=listing).count(),
+            2,
+        )
+        first_photo = ListingSourceImage.objects.filter(listing=listing).first()
+        self.assertIsNotNone(first_photo)
+
+        # 2. Excluir uma ListingSourceImage
+        del_photo_res = self.client.post(
+            reverse(
+                "dashboard:proposal_source_photo_delete",
+                args=[proposal.pk, first_photo.pk],
+            )
+        )
+        self.assertEqual(del_photo_res.status_code, 302)
+        self.assertEqual(
+            ListingSourceImage.objects.filter(listing=listing).count(),
+            1,
+        )
+
+        # 3. Upload de BGM na geração de vídeo cria AudioTrack reutilizável
+        mock_gen_videos.return_value = [MagicMock(), MagicMock()]
+        bgm_upload = SimpleUploadedFile(
+            name="batida_comercial_loja.mp3",
+            content=b"ID3fakemp3track",
+            content_type="audio/mpeg",
+        )
+        vid_res = self.client.post(
+            reverse("dashboard:proposal_generate_videos", args=[proposal.pk]),
+            {
+                "voice": "pt-BR-FranciscaNeural",
+                "rate": "+8%",
+                "motion_style": "ken_burns",
+                "bgm_volume": "0.12",
+                "bgm_file": bgm_upload,
+            },
+        )
+        self.assertEqual(vid_res.status_code, 302)
+        track = AudioTrack.objects.filter(name="batida_comercial_loja").first()
+        self.assertIsNotNone(track)
+
+        # 4. Criar e excluir StudioPreset vinculado à AudioTrack
+        save_preset_res = self.client.post(
+            reverse("dashboard:studio_preset_save"),
+            {
+                "proposal_id": str(proposal.pk),
+                "name": "Preset Oficial MP072 Escuro",
+                "card_theme": "mp072_dark",
+                "rembg_model": "silueta",
+                "add_contact_shadow": "1",
+                "voice": "pt-BR-AntonioNeural",
+                "rate": "+15%",
+                "motion_style": "ken_burns",
+                "bgm_track_id": str(track.pk),
+                "bgm_volume": "0.18",
+            },
+        )
+        self.assertEqual(save_preset_res.status_code, 302)
+        preset = StudioPreset.objects.get(name="Preset Oficial MP072 Escuro")
+        self.assertEqual(preset.card_theme, "mp072_dark")
+        self.assertEqual(preset.bgm_track, track)
+
+        del_preset_res = self.client.post(
+            reverse("dashboard:studio_preset_delete", args=[preset.pk]),
+            {"proposal_id": str(proposal.pk)},
+        )
+        self.assertEqual(del_preset_res.status_code, 302)
+        self.assertFalse(
+            StudioPreset.objects.filter(pk=preset.pk).exists()
+        )
+
+        # 5. Atualizar identidade visual da loja (card_palette e brand_tagline) em /dashboard/accounts/<id>/update/
+        upd_acc_res = self.client.post(
+            reverse("dashboard:account_update", args=[acc.pk]),
+            {
+                "name": "ML Studio v2 Store",
+                "max_daily_patches": "60",
+                "card_palette": "mp072_dark",
+                "brand_tagline": "Loja Oficial • Nota Fiscal",
+                "is_active": "1",
+            },
+        )
+        self.assertEqual(upd_acc_res.status_code, 302)
+        acc.refresh_from_db()
+        self.assertEqual(acc.card_palette, "mp072_dark")
+        self.assertEqual(acc.brand_tagline, "Loja Oficial • Nota Fiscal")

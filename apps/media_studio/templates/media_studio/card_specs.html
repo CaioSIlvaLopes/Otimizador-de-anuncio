@@ -30,6 +30,43 @@
       --panel-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
     }
 
+    body.theme-mp072_light {
+      --bg-canvas: #EEE9DF;
+      --bg-panel: #F7F4EE;
+      --bg-showcase: #FFFFFF;
+      --border-color: #C9C1B1;
+      --text-main: #1B2632;
+      --text-sub: #2C3B4D;
+      --accent-blue: #2C3B4D;
+      --accent-orange: #A35139;
+      --panel-shadow: 0 12px 26px rgba(27, 38, 50, 0.12);
+    }
+
+    body.theme-mp072_dark {
+      --bg-canvas: #1B2632;
+      --bg-panel: #2C3B4D;
+      --bg-showcase: #FFFFFF;
+      --border-color: rgba(201, 193, 177, 0.28);
+      --text-main: #EEE9DF;
+      --text-sub: #C9C1B1;
+      --accent-blue: #FFB162;
+      --accent-orange: #A35139;
+      --panel-shadow: 0 14px 30px rgba(8, 13, 19, 0.48);
+    }
+
+    .store-brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .store-brand__logo {
+      max-height: 46px;
+      max-width: 180px;
+      object-fit: contain;
+    }
+
     * {
       box-sizing: border-box;
       margin: 0;
@@ -205,7 +242,12 @@
 </head>
 <body class="theme-{{ card_theme|default:'light' }}">
   <header class="card-header">
-    <span class="card-header__tag">Ficha Técnica Comprovada</span>
+    <div class="store-brand">
+      <span class="card-header__tag">Ficha Técnica Comprovada</span>
+      {% if brand_logo_data_uri %}
+      <img src="{{ brand_logo_data_uri }}" alt="Logo da Loja" class="store-brand__logo">
+      {% endif %}
+    </div>
     <h1 class="card-header__title">{{ product_title }}</h1>
   </header>
 
@@ -246,7 +288,7 @@
   </main>
 
   <footer class="card-footer">
-    <span>Dados Técnicos Reais do Produto</span>
+    <span>{% if brand_tagline %}{{ brand_tagline }}{% else %}Dados Técnicos Reais do Produto{% endif %}</span>
     <span class="card-footer__accent">{{ product_type }}</span>
   </footer>
 </body>

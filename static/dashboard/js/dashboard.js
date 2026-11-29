@@ -500,4 +500,49 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     });
   });
+
+  // 11. Aplicar Preset de Estúdio em 1 clique (Item 32)
+  const presetSelect = document.getElementById("id-studio-preset-select");
+  const applyPresetBtn = document.getElementById("id-apply-preset-btn");
+  if (presetSelect && applyPresetBtn) {
+    applyPresetBtn.addEventListener("click", function () {
+      const selectedOpt = presetSelect.options[presetSelect.selectedIndex];
+      if (!selectedOpt || !selectedOpt.value) {
+        return;
+      }
+      const themeEl = document.getElementById("id-card-theme");
+      const modelEl = document.getElementById("id-rembg-model");
+      const shadowEl = document.getElementById("id-add-contact-shadow");
+      const voiceEl = document.getElementById("id-tts-voice");
+      const rateEl = document.getElementById("id-tts-rate");
+      const motionEl = document.getElementById("id-motion-style");
+      const bgmTrackEl = document.getElementById("id-bgm-track-select");
+      const bgmVolEl = document.getElementById("id-bgm-volume");
+
+      if (themeEl && selectedOpt.dataset.cardTheme) {
+        themeEl.value = selectedOpt.dataset.cardTheme;
+      }
+      if (modelEl && selectedOpt.dataset.rembgModel) {
+        modelEl.value = selectedOpt.dataset.rembgModel;
+      }
+      if (shadowEl && typeof selectedOpt.dataset.shadow !== "undefined") {
+        shadowEl.checked = selectedOpt.dataset.shadow === "1";
+      }
+      if (voiceEl && selectedOpt.dataset.voice) {
+        voiceEl.value = selectedOpt.dataset.voice;
+      }
+      if (rateEl && selectedOpt.dataset.rate) {
+        rateEl.value = selectedOpt.dataset.rate;
+      }
+      if (motionEl && selectedOpt.dataset.motion) {
+        motionEl.value = selectedOpt.dataset.motion;
+      }
+      if (bgmTrackEl && typeof selectedOpt.dataset.bgmTrackId !== "undefined") {
+        bgmTrackEl.value = selectedOpt.dataset.bgmTrackId;
+      }
+      if (bgmVolEl && selectedOpt.dataset.bgmVolume) {
+        bgmVolEl.value = selectedOpt.dataset.bgmVolume;
+      }
+    });
+  }
 });

@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <title>Card Informativo — Compatibilidade &amp; Tabela Técnica</title>
+  <style>
+    /* Paletas Suportadas: light, dark, mp072_light e mp072_dark (Zero verde e zero roxo) */
+    :root,
+    body.theme-light {
+      --bg-canvas: #f8fafc;
+      --bg-panel: #ffffff;
+      --bg-showcase: #ffffff;
+      --border-color: #e2e8f0;
+      --text-main: #0f172a;
+      --text-sub: #334155;
+      --accent-blue: #3b82f6;
+      --accent-orange: #f97316;
+      --tag-bg: #3b82f6;
+      --tag-text: #ffffff;
+      --panel-shadow: 0 10px 25px rgba(15, 23, 42, 0.06);
+    }
+
+    body.theme-dark {
+      --bg-canvas: #0b0f19;
+      --bg-panel: #182030;
+      --bg-showcase: #ffffff;
+      --border-color: #263248;
+      --text-main: #ffffff;
+      --text-sub: #cbd5e1;
+      --accent-blue: #3b82f6;
+      --accent-orange: #f97316;
+      --tag-bg: #3b82f6;
+      --tag-text: #ffffff;
+      --panel-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    body.theme-mp072_light {
+      --bg-canvas: #EEE9DF;
+      --bg-panel: #F7F4EE;
+      --bg-showcase: #FFFFFF;
+      --border-color: #C9C1B1;
+      --text-main: #1B2632;
+      --text-sub: #2C3B4D;
+      --accent-blue: #2C3B4D;
+      --accent-orange: #A35139;
+      --tag-bg: #FFB162;
+      --tag-text: #1B2632;
+      --panel-shadow: 0 12px 26px rgba(27, 38, 50, 0.12);
+    }
+
+    body.theme-mp072_dark {
+      --bg-canvas: #1B2632;
+      --bg-panel: #2C3B4D;
+      --bg-showcase: #FFFFFF;
+      --border-color: rgba(201, 193, 177, 0.28);
+      --text-main: #EEE9DF;
+      --text-sub: #C9C1B1;
+      --accent-blue: #FFB162;
+      --accent-orange: #A35139;
+      --tag-bg: #FFB162;
+      --tag-text: #1B2632;
+      --panel-shadow: 0 14px 30px rgba(8, 13, 19, 0.48);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      width: 1200px;
+      height: 1200px;
+      overflow: hidden;
+      background-color: var(--bg-canvas);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 54px;
+    }
+
+    .card-header {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      border-bottom: 3px solid var(--border-color);
+      padding-bottom: 24px;
+    }
+
+    .store-brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .store-brand__logo {
+      max-height: 46px;
+      max-width: 180px;
+      object-fit: contain;
+    }
+
+    .card-header__tag {
+      display: inline-block;
+      align-self: flex-start;
+      background-color: var(--tag-bg);
+      color: var(--tag-text);
+      font-size: 20px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 8px 22px;
+      border-radius: 999px;
+    }
+
+    .card-header__title {
+      font-size: 40px;
+      font-weight: 800;
+      line-height: 1.2;
+      color: var(--text-main);
+    }
+
+    .card-body {
+      display: grid;
+      grid-template-columns: 420px 1fr;
+      gap: 40px;
+      align-items: stretch;
+      flex: 1;
+      margin: 26px 0;
+    }
+
+    .product-showcase {
+      background-color: var(--bg-showcase);
+      border: 4px solid var(--accent-blue);
+      border-radius: 28px;
+      box-shadow: var(--panel-shadow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px;
+    }
+
+    .product-showcase__img {
+      max-width: 100%;
+      max-height: 680px;
+      object-fit: contain;
+      filter: drop-shadow(0 18px 24px rgba(15, 23, 42, 0.22));
+    }
+
+    .compat-column {
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      justify-content: center;
+    }
+
+    .compat-box {
+      background-color: var(--bg-panel);
+      border: 2px solid var(--border-color);
+      border-left: 10px solid var(--accent-blue);
+      border-radius: 22px;
+      box-shadow: var(--panel-shadow);
+      padding: 26px;
+    }
+
+    .compat-box--table {
+      border-left-color: var(--accent-orange);
+    }
+
+    .compat-box__heading {
+      font-size: 22px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--accent-blue);
+      margin-bottom: 16px;
+    }
+
+    .compat-box__heading--orange {
+      color: var(--accent-orange);
+    }
+
+    .compat-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .compat-list__item {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .compat-list__pill {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background-color: var(--accent-blue);
+      color: #ffffff;
+      font-size: 17px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    body.theme-mp072_dark .compat-list__pill {
+      color: #1B2632;
+    }
+
+    .specs-table {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .specs-table__row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 2px solid var(--border-color);
+      padding-bottom: 9px;
+      font-size: 23px;
+    }
+
+    .specs-table__label {
+      color: var(--text-sub);
+      font-weight: 700;
+    }
+
+    .specs-table__value {
+      color: var(--text-main);
+      font-weight: 800;
+      text-align: right;
+    }
+
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 3px solid var(--border-color);
+      padding-top: 22px;
+      color: var(--text-sub);
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .card-footer__accent {
+      color: var(--accent-blue);
+      font-weight: 800;
+    }
+  </style>
+</head>
+<body class="theme-{{ card_theme|default:'light' }}">
+  <header class="card-header">
+    <div class="store-brand">
+      <span class="card-header__tag">Compatibilidade &amp; Tabela Técnica</span>
+      {% if brand_logo_data_uri %}
+      <img src="{{ brand_logo_data_uri }}" alt="Logo da Loja" class="store-brand__logo">
+      {% endif %}
+    </div>
+    <h1 class="card-header__title">{{ product_title }}</h1>
+  </header>
+
+  <main class="card-body">
+    <div class="product-showcase">
+      <img src="{{ cutout_data_uri }}" alt="{{ product_title }}" class="product-showcase__img">
+    </div>
+
+    <div class="compat-column">
+      <div class="compat-box">
+        <div class="compat-box__heading">Aplicação &amp; Compatibilidade</div>
+        <ul class="compat-list">
+          {% for c_item in compatibility_items %}
+          <li class="compat-list__item">
+            <span class="compat-list__pill">0{{ forloop.counter }}</span>
+            <span>{{ c_item }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      {% if specs %}
+      <div class="compat-box compat-box--table">
+        <div class="compat-box__heading compat-box__heading--orange">Parâmetros &amp; Medidas Comprovadas</div>
+        <div class="specs-table">
+          {% for spec in specs %}
+          <div class="specs-table__row">
+            <span class="specs-table__label">{{ spec.label }}</span>
+            <span class="specs-table__value">{{ spec.value }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </main>
+
+  <footer class="card-footer">
+    <span>{% if brand_tagline %}{{ brand_tagline }}{% else %}Compatibilidade &amp; Especificações Reais{% endif %}</span>
+    <span class="card-footer__accent">{{ product_type }}</span>
+  </footer>
+</body>
+</html>

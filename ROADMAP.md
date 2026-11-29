@@ -1,8 +1,8 @@
 # ROADMAP.md — Motor de Otimização de Anúncios (Watcher + Patch)
 
 ## Status Geral do Projeto
-- **Progresso atual:** **25 de 33 itens concluídos (~76%)**
-- **Suíte de testes atual:** **75 testes automatizados passando (`python manage.py test`)**
+- **Progresso atual:** **26 de 33 itens concluídos (~79%)**
+- **Suíte de testes atual:** **77 testes automatizados passando (`python manage.py test`)**
 - **Trava de segurança ativa:** **`MARKETPLACE_WRITE_ENABLED=False`** (modo somente leitura até a validação da Fase 3 no Mercado Livre real)
 - **Bloqueio externo em aberto:** **Item 3** (aguardando aprovação da OpenPlatform no Mercado Livre Developers para liberar OAuth2 na conta PJ e concluir o **Item 14**)
 
@@ -39,7 +39,7 @@
 - [x] **18.** Construir pipeline de vídeo curto com `FFmpeg` (`imageio-ffmpeg`), TTS PT-BR (`edge-tts`) e legendas em 9:16 (ML Clips/TikTok, `1080x1920`) e 1:1 (Shopee, `1080x1080`)
 - [x] **19.** Conectar upload de imagens (`upload_picture` + `media_plan`) no `MercadoLivreAdapter` e preview completo com player HTML5 `<video controls>` no painel
 
-### Melhorias & Usabilidade — Antes da Produção (8/10)
+### Melhorias & Usabilidade — Antes da Produção (9/10)
 - [x] **24.** Painel Operacional Zero-Terminal: login próprio Dark Mode (`/dashboard/login/`), sidebar responsiva global, tela de Catálogo & Laboratório de Produtos com upload de foto real (`/dashboard/catalog/` e `/dashboard/catalog/new/`), edição de `card_highlights`/`video_script` e disparo de IA/capa/cards/vídeos direto no navegador
 - [x] **25.** Painel de Gestão Zero-Admin: telas dedicadas no `/dashboard/` para Contas & Conexões (OAuth, teto diário, circuit-breaker e Watcher manual), Prompts & Blocklist (versionamento e termos proibidos) e Cotas & Saúde do Sistema (histórico de tokens, patches e jobs de mídia sem abrir `/admin/`)
 - [x] **26.** Evolução Visual da Capa e Cards (`rembg` + `Playwright`): testar modelos de recorte com bordas mais limpas, adicionar sombra suave de contato no produto, criar novos layouts de cards (embalagem/uso) e opção de tema claro/escuro por produto
@@ -48,7 +48,7 @@
 - [x] **29.** Redesign Tactile UI / Soft 3D com Paleta MP072 (Dual Theme Dark Abyssal `#1B2632`/`#2C3B4D` & Light Palladian `#EEE9DF`/`#C9C1B1`, acentos `#FFB162` e `#A35139`) em todo o painel `/dashboard/` com toggle salvo em `localStorage`
 - [x] **30.** Valor Imediato: Exportar Kit Completo `.ZIP` em 1 clique (copy + capa + cards + vídeos), consulta ao Autosuggest público do Mercado Livre para SEO e Simulador de Vitrine Comprador (mobile/desktop)
 - [x] **31.** Produtividade em Lote: ações em lote na Fila e Catálogo, importação em lote via CSV/pasta, Diff visual palavra por palavra e atalhos de teclado na revisão
-- [ ] **32.** Estúdio de Mídia v2: múltiplas fotos fonte por peça, Presets de Estúdio + Biblioteca de Trilhas BGM, 4º card de Compatibilidade/Tabela e identidade visual por loja (incluindo paleta MP072 nos cards)
+- [x] **32.** Estúdio de Mídia v2: múltiplas fotos fonte por peça, Presets de Estúdio + Biblioteca de Trilhas BGM, 4º card de Compatibilidade/Tabela e identidade visual por loja (incluindo paleta MP072 nos cards)
 - [ ] **33.** Governança Pós-Patch: Timeline de auditoria completa na proposta, janela de horário segura para envio de patches e Guardião WeDrop (checagem automática 1h e 24h pós-patch)
 
 ### Fase 5: Multicanal e Produção (0/4)
@@ -93,6 +93,6 @@
 # 7. Gerar Vídeos MP4 9:16 (1080x1920) e 1:1 (1080x1080) com FFmpeg + TTS PT-BR
 .\venv\Scripts\python.exe manage.py generate_media --proposal-id=1 --videos-only
 
-# 8. Executar toda a suíte de testes automatizados (75 testes)
+# 8. Executar toda a suíte de testes automatizados (77 testes)
 .\venv\Scripts\python.exe manage.py test
 ```

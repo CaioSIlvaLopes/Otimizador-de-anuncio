@@ -104,7 +104,7 @@ O processamento é estritamente isolado em **duas filas** para que tarefas pesad
 ---
 
 ## 9. Status Atual de Execução (Sincronizado com `ROADMAP.md`)
-* **Progresso:** **25 de 33 itens concluídos (~76%)** — Fases 0 (exceto Item 3 externo), 1, 2, 3 (exceto Item 14 que depende do Item 3), 4 completa (Itens 15 a 19) e Itens 24 a 31 concluídos (próximos: Itens 32 e 33).
-* **Testes Automatizados:** **75 testes passando** (`python manage.py test`).
+* **Progresso:** **26 de 33 itens concluídos (~79%)** — Fases 0 (exceto Item 3 externo), 1, 2, 3 (exceto Item 14 que depende do Item 3), 4 completa (Itens 15 a 19) e Itens 24 a 32 concluídos (próximo: Item 33).
+* **Testes Automatizados:** **77 testes passando** (`python manage.py test`).
 * **Trava Global:** `MARKETPLACE_WRITE_ENABLED=False` ativa por padrão.
-* **Próxima Etapa:** Item 32 (Estúdio de Mídia v2: múltiplas fotos fonte por peça, Presets de Estúdio + Biblioteca de Trilhas BGM, 4º card de Compatibilidade/Tabela e identidade visual MP072 por loja).
+* **Próxima Etapa:** Item 33 (Governança Pós-Patch: Timeline de auditoria completa na proposta, janela de horário segura para envio de patches e Guardião WeDrop 1h/24h pós-patch).

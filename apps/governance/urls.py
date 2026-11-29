@@ -27,8 +27,12 @@ from .views import (
     proposal_generate_images,
     proposal_generate_videos,
     proposal_ml_keywords,
+    proposal_source_photo_delete,
+    proposal_source_photos_upload,
     proposals_bulk_action,
     quotas_dashboard,
+    studio_preset_delete,
+    studio_preset_save,
 )
 
 app_name = "dashboard"
@@ -56,7 +60,7 @@ urlpatterns = [
         catalog_optimize_listing,
         name="catalog_optimize",
     ),
-    # Revisão de Propostas, Ações em Lote, Estúdio de Mídia, Exportação .ZIP e Autosuggest ML (Itens 11, 19, 24, 30, 31)
+    # Revisão de Propostas, Ações em Lote, Estúdio de Mídia v2, Exportação .ZIP e Autosuggest ML (Itens 11, 19, 24, 30, 31, 32)
     path(
         "proposals/bulk-action/",
         proposals_bulk_action,
@@ -74,6 +78,16 @@ urlpatterns = [
         name="proposal_generate_videos",
     ),
     path(
+        "proposals/<int:proposal_id>/source-photos/upload/",
+        proposal_source_photos_upload,
+        name="proposal_source_photos_upload",
+    ),
+    path(
+        "proposals/<int:proposal_id>/source-photos/<int:photo_id>/delete/",
+        proposal_source_photo_delete,
+        name="proposal_source_photo_delete",
+    ),
+    path(
         "proposals/<int:proposal_id>/export-zip/",
         proposal_export_zip,
         name="proposal_export_zip",
@@ -83,7 +97,18 @@ urlpatterns = [
         proposal_ml_keywords,
         name="proposal_ml_keywords",
     ),
-    # Contas & Conexões Zero-Admin (Item 25)
+    # Presets de Estúdio (Item 32)
+    path(
+        "studio-presets/save/",
+        studio_preset_save,
+        name="studio_preset_save",
+    ),
+    path(
+        "studio-presets/<int:preset_id>/delete/",
+        studio_preset_delete,
+        name="studio_preset_delete",
+    ),
+    # Contas & Conexões Zero-Admin (Itens 25 e 32)
     path("accounts/", accounts_list, name="accounts_list"),
     path("accounts/", accounts_list, name="accounts_stub"),
     path("accounts/new/", account_create, name="account_create"),

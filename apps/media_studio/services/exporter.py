@@ -15,8 +15,9 @@ KIT_MEDIA_EXPORT_ORDER: list[tuple[str, str]] = [
     (MediaAssetType.INFO_CARD_BENEFITS, "02_card_beneficios_1200x1200.png"),
     (MediaAssetType.INFO_CARD_SPECS, "03_card_ficha_tecnica_1200x1200.png"),
     (MediaAssetType.INFO_CARD_PACKAGE, "04_card_embalagem_1200x1200.png"),
-    (MediaAssetType.VIDEO_VERTICAL_9_16, "05_video_9_16_ml_tiktok.mp4"),
-    (MediaAssetType.VIDEO_SQUARE_1_1, "06_video_1_1_shopee.mp4"),
+    (MediaAssetType.INFO_CARD_COMPATIBILITY, "05_card_compatibilidade_1200x1200.png"),
+    (MediaAssetType.VIDEO_VERTICAL_9_16, "06_video_9_16_ml_tiktok.mp4"),
+    (MediaAssetType.VIDEO_SQUARE_1_1, "07_video_1_1_shopee.mp4"),
 ]
 
 
