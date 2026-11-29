@@ -12,6 +12,7 @@ from apps.catalog.models import (
 )
 from apps.governance.defaults import DEFAULT_FORBIDDEN_TERMS, DEFAULT_PROMPTS
 from apps.governance.models import AgentNameChoices, PromptChannelChoices, PromptConfig
+from apps.marketplaces.autosuggest import extract_seed_query, fetch_ml_autosuggest
 
 from .client import GeminiStructuredClient, download_listing_images
 from .schemas import (
@@ -94,8 +95,9 @@ def build_consolidated_source_text(
         facts_dict = {}
 
     if facts_dict:
-        # Remove missing_critical_info para que itens ausentes listados não validem alucinações
+        # Remove missing_critical_info e _ml_autosuggest_terms para não validar alucinações
         facts_dict.pop("missing_critical_info", None)
+        facts_dict.pop("_ml_autosuggest_terms", None)
         parts.append(json.dumps(facts_dict, ensure_ascii=False))
 
     if isinstance(raw_item_json, dict) and raw_item_json:
@@ -449,6 +451,7 @@ def run_seo_copy_agent(
     sold_quantity: int = 0,
     channel: str = PromptChannelChoices.MERCADO_LIVRE,
     client: GeminiStructuredClient | None = None,
+    autosuggest_terms: list[str] | None = None,
 ) -> tuple[SeoCopyOutput, dict[str, int]]:
     """Sub-Agente 3 (SEO_COPY): gera título (<= 60 chars no ML), descrição em texto puro, cards e vídeo."""
     llm_client = client or GeminiStructuredClient()
@@ -465,12 +468,23 @@ def run_seo_copy_agent(
         else "Este anúncio possui sold_quantity=0 (título editável). O título proposto DEVE ter no máximo 60 caracteres."
     )
 
+    autosuggest_block = ""
+    if autosuggest_terms:
+        autosuggest_block = (
+            "TERMOS REAIS BUSCADOS NO MERCADO LIVRE (AUTOSUGGEST PÚBLICO):\n"
+            f"{json.dumps(autosuggest_terms, ensure_ascii=False)}\n"
+            "INSTRUÇÃO DE USO DO AUTOSUGGEST: Termos reais buscados no Mercado Livre — use apenas termos "
+            "100% compatíveis com os fatos comprovados em ExtractedFacts; nunca invente marca, voltagem "
+            "ou compatibilidade só porque apareceu no Autosuggest.\n\n"
+        )
+
     user_prompt = (
         f"CANAL: {channel}\n"
         f"{title_lock_note}\n"
         f"TÍTULO ORIGINAL DO FORNECEDOR: {raw_item_json.get('title', '')}\n"
         f"DESCRIÇÃO ORIGINAL DO FORNECEDOR: {raw_description_json.get('plain_text', '')}\n"
         f"TERMOS ESTRITAMENTE PROIBIDOS: {json.dumps(forbidden_terms, ensure_ascii=False)}\n\n"
+        f"{autosuggest_block}"
         f"FATOS COMPROVADOS (ExtractedFacts):\n{extracted_facts.model_dump_json(indent=2)}\n\n"
         f"FICHA TÉCNICA PREENCHIDA:\n{filled_attributes.model_dump_json(indent=2)}"
     )
@@ -701,7 +715,17 @@ class OptimizationPipelineService:
         )
         total_tokens += usage_2["total_tokens"]
 
-        # 3. SEO & COPY
+        # 3. SEO & COPY (enriquecido com termos reais do Autosuggest público do Mercado Livre)
+        raw_title_for_seed = str(
+            raw_item_json.get("title") or listing.original_title or ""
+        )
+        seed_query = extract_seed_query(raw_title_for_seed)
+        autosuggest_terms = (
+            fetch_ml_autosuggest(seed_query, limit=8)
+            if channel == PromptChannelChoices.MERCADO_LIVRE and seed_query
+            else []
+        )
+
         seo_copy, usage_3 = run_seo_copy_agent(
             extracted_facts=extracted_facts,
             filled_attributes=filled_attributes,
@@ -710,6 +734,7 @@ class OptimizationPipelineService:
             sold_quantity=listing.sold_quantity,
             channel=channel,
             client=llm_client,
+            autosuggest_terms=autosuggest_terms,
         )
         total_tokens += usage_3["total_tokens"]
 
@@ -726,10 +751,14 @@ class OptimizationPipelineService:
         )
         total_tokens += usage_4["total_tokens"]
 
+        extracted_facts_payload = extracted_facts.model_dump()
+        if autosuggest_terms:
+            extracted_facts_payload["_ml_autosuggest_terms"] = list(autosuggest_terms)
+
         proposal = OptimizationProposal.objects.create(
             listing=listing,
             baseline_snapshot=baseline_snapshot,
-            extracted_facts_json=extracted_facts.model_dump(),
+            extracted_facts_json=extracted_facts_payload,
             proposed_title=seo_copy.proposed_title[:255],
             proposed_description=seo_copy.proposed_description,
             proposed_attributes_json=[

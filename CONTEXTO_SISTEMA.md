@@ -104,7 +104,7 @@ O processamento é estritamente isolado em **duas filas** para que tarefas pesad
 ---
 
 ## 9. Status Atual de Execução (Sincronizado com `ROADMAP.md`)
-* **Progresso:** **23 de 33 itens concluídos (~70%)** — Fases 0 (exceto Item 3 externo), 1, 2, 3 (exceto Item 14 que depende do Item 3), 4 completa (Itens 15 a 19) e Itens 24 a 29 concluídos (próximos: Itens 30 a 33).
-* **Testes Automatizados:** **67 testes passando** (`python manage.py test`).
+* **Progresso:** **24 de 33 itens concluídos (~73%)** — Fases 0 (exceto Item 3 externo), 1, 2, 3 (exceto Item 14 que depende do Item 3), 4 completa (Itens 15 a 19) e Itens 24 a 30 concluídos (próximos: Itens 31 a 33).
+* **Testes Automatizados:** **70 testes passando** (`python manage.py test`).
 * **Trava Global:** `MARKETPLACE_WRITE_ENABLED=False` ativa por padrão.
-* **Próxima Etapa:** Itens 30 a 33 (Exportação `.ZIP` + Autosuggest ML + Vitrine, Produtividade em Lote, Estúdio de Mídia v2 e Governança Pós-Patch).
+* **Próxima Etapa:** Item 31 (Produtividade em Lote: ações em lote na Fila e Catálogo, importação CSV/pasta, Diff visual palavra por palavra e atalhos de teclado).

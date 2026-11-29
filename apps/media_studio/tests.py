@@ -33,6 +33,7 @@ from apps.media_studio.services.cover_studio import (
     refine_cutout_edges,
     save_cutout_png,
 )
+from apps.media_studio.services.exporter import build_proposal_kit_zip
 from apps.media_studio.services.pipeline import (
     generate_images_for_proposal,
     generate_videos_for_proposal,
@@ -479,3 +480,77 @@ class MediaStudioPhase4ATests(TestCase):
 
         quota = DailyQuotaLog.get_today()
         self.assertEqual(quota.media_jobs_run, 1)
+
+    def test_build_proposal_kit_zip_exports_copy_readme_and_ready_media_without_seller_sku(
+        self,
+    ) -> None:
+        """Item 30: build_proposal_kit_zip deve gerar .ZIP em memória com copy, README e mídias sem vazar SELLER_SKU."""
+        import zipfile
+
+        cover = MediaAsset.objects.create(
+            proposal=self.proposal,
+            asset_type=MediaAssetType.WHITE_BG_COVER,
+            status=MediaAssetStatus.READY,
+            width=1200,
+            height=1200,
+            file_size_bytes=512,
+        )
+        cover.file.save(
+            "capa_kit.jpg",
+            ContentFile(b"\xff\xd8\xff\xe0fakejpegcover"),
+            save=True,
+        )
+
+        card_b = MediaAsset.objects.create(
+            proposal=self.proposal,
+            asset_type=MediaAssetType.INFO_CARD_BENEFITS,
+            status=MediaAssetStatus.READY,
+            width=1200,
+            height=1200,
+            file_size_bytes=512,
+        )
+        card_b.file.save(
+            "card_benefits_kit.png",
+            ContentFile(_make_fake_png_bytes(100, 100)),
+            save=True,
+        )
+
+        vid_9_16 = MediaAsset.objects.create(
+            proposal=self.proposal,
+            asset_type=MediaAssetType.VIDEO_VERTICAL_9_16,
+            status=MediaAssetStatus.READY,
+            width=1080,
+            height=1920,
+            file_size_bytes=1024,
+        )
+        vid_9_16.file.save(
+            "vid_9_16_kit.mp4",
+            ContentFile(b"fakemp4content"),
+            save=True,
+        )
+
+        zip_bytes, zip_filename = build_proposal_kit_zip(self.proposal)
+        self.assertEqual(
+            zip_filename,
+            f"kit_MLB9000000001_proposta_{self.proposal.pk}.zip",
+        )
+        self.assertGreater(len(zip_bytes), 100)
+
+        with zipfile.ZipFile(BytesIO(zip_bytes), mode="r") as zf:
+            names = set(zf.namelist())
+            self.assertIn("00_copy_e_ficha.txt", names)
+            self.assertIn("README_ORDEM_ENVIO.txt", names)
+            self.assertIn("01_capa_fundo_branco_1200x1200.jpg", names)
+            self.assertIn("02_card_beneficios_1200x1200.png", names)
+            self.assertIn("05_video_9_16_ml_tiktok.mp4", names)
+
+            copy_txt = zf.read("00_copy_e_ficha.txt").decode("utf-8")
+            self.assertIn(self.proposal.proposed_title, copy_txt)
+            self.assertIn("Genérica", copy_txt)
+            self.assertIn("3 Lâminas em Aço Inox", copy_txt)
+            self.assertNotIn("SELLER_SKU", copy_txt)
+            self.assertNotIn("WD-PROC-250", copy_txt)
+
+            readme_txt = zf.read("README_ORDEM_ENVIO.txt").decode("utf-8")
+            self.assertIn("01_capa_fundo_branco_1200x1200.jpg", readme_txt)
+            self.assertIn("WeDrop", readme_txt)

@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 
 from apps.accounts_vault.models import ChannelChoices, MarketplaceAccount
 
+from .autosuggest import extract_seed_query, fetch_ml_autosuggest
 from .exceptions import (
     CircuitBreakerOpenError,
     ForbiddenPayloadFieldError,
@@ -352,3 +353,49 @@ class MercadoLivreAdapterTests(TestCase):
         self.assertIn("MLB999001", output)
         self.assertIn("WEDROP-TK-01", output)
         self.assertIn("Teclado Mecânico Gamer", output)
+
+    @patch("apps.marketplaces.autosuggest.httpx.get")
+    def test_extract_seed_query_and_fetch_ml_autosuggest_caching_and_resilience(
+        self,
+        mock_httpx_get: MagicMock,
+    ) -> None:
+        """Item 30: extract_seed_query limpa SKU/stopwords e fetch_ml_autosuggest usa cache e tolera falhas."""
+        from django.core.cache import cache
+        import httpx
+
+        cache.clear()
+
+        seed = extract_seed_query(
+            "WD-PROC-250 Mini Processador Elétrico USB 250ml para Alho e Cebola!"
+        )
+        self.assertEqual(seed, "Mini Processador Elétrico USB")
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "q": "mini processador",
+            "suggested_queries": [
+                {"q": "mini processador eletrico usb"},
+                {"q": "Mini Processador Eletrico USB"},  # duplicata case-insensitive
+                {"q": "mini processador alimentos inox"},
+                {"q": ""},
+            ],
+        }
+        mock_httpx_get.return_value = mock_resp
+
+        terms_1 = fetch_ml_autosuggest("mini processador", limit=6)
+        self.assertEqual(
+            terms_1,
+            ["mini processador eletrico usb", "mini processador alimentos inox"],
+        )
+        self.assertEqual(mock_httpx_get.call_count, 1)
+
+        # Segunda chamada com mesma query deve vir do cache sem novo httpx.get
+        terms_2 = fetch_ml_autosuggest("  MINI   PROCESSADOR  ", limit=6)
+        self.assertEqual(terms_2, terms_1)
+        self.assertEqual(mock_httpx_get.call_count, 1)
+
+        # Em caso de Timeout ou erro HTTP, deve retornar [] sem lançar exceção
+        mock_httpx_get.side_effect = httpx.TimeoutException("Timeout simulado")
+        terms_err = fetch_ml_autosuggest("query com timeout", limit=6)
+        self.assertEqual(terms_err, [])

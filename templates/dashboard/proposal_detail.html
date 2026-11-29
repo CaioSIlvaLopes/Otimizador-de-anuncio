@@ -16,6 +16,12 @@
       </div>
     </div>
     <div class="action-bar__group">
+      <a
+        href="{% url 'dashboard:proposal_export_zip' proposal.pk %}"
+        class="btn btn--primary"
+      >
+        Baixar Kit Completo (.ZIP)
+      </a>
       <form method="post" action="{% url 'dashboard:catalog_optimize' listing.pk %}" style="display: inline;">
         {% csrf_token %}
         <button
@@ -71,6 +77,7 @@
   <a href="#sec-copy-seo" class="tabs-underline__item tabs-underline__item--active">Antes vs Depois (Copy &amp; SEO)</a>
   <a href="#sec-attributes" class="tabs-underline__item">Ficha Técnica</a>
   <a href="#sec-media-studio" class="tabs-underline__item">Estúdio de Mídia (1200x1200 &amp; Vídeos)</a>
+  <a href="#sec-storefront-simulator" class="tabs-underline__item">Simulador de Vitrine</a>
   <a href="#sec-actions" class="tabs-underline__item">Dry-Run &amp; Rollback</a>
 </nav>
 
@@ -242,6 +249,50 @@
           maxlength="255"
           required
         >
+
+        <!-- PAINEL COMPACTO TÁTIL: TERMOS REAIS DO ML (AUTOSUGGEST PÚBLICO) -->
+        <div class="autosuggest-panel" aria-label="Termos Reais do ML (Autosuggest)">
+          <div class="autosuggest-panel__header">
+            <span class="autosuggest-panel__title">Termos Reais do ML (Autosuggest)</span>
+            <span class="kpi-card__sub">Clique em um chip para copiar e aplicar ao título</span>
+          </div>
+          <div class="autosuggest-panel__search">
+            <div class="search-pill" style="flex: 1;">
+              <input
+                type="text"
+                id="id-ml-autosuggest-input"
+                value="{{ autosuggest_seed_query }}"
+                placeholder="Pesquisar termo real no Mercado Livre..."
+                class="search-pill__input"
+              >
+              <span class="search-pill__icon" aria-hidden="true">&#8981;</span>
+            </div>
+            <button
+              type="button"
+              id="id-ml-autosuggest-btn"
+              class="btn btn--outline-blue"
+              data-endpoint="{% url 'dashboard:proposal_ml_keywords' proposal.pk %}"
+            >
+              Consultar ML
+            </button>
+          </div>
+          <div id="id-ml-autosuggest-chips" class="autosuggest-panel__chips">
+            {% for term in saved_autosuggest_terms %}
+            <button
+              type="button"
+              class="chip chip--selected autosuggest-panel__chip-btn"
+              data-autosuggest-term="{{ term }}"
+              title="Clique para copiar ou acrescentar ao título"
+            >
+              + {{ term }}
+            </button>
+            {% empty %}
+            <span id="id-ml-autosuggest-empty" class="kpi-card__sub">
+              Clique em <strong>Consultar ML</strong> para buscar em tempo real o que os compradores digitam no Mercado Livre.
+            </span>
+            {% endfor %}
+          </div>
+        </div>
       </div>
 
       <div class="diff-field">
@@ -356,6 +407,14 @@
         <div class="kpi-card__sub">
           Ordem oficial de upload: 1º Capa Branca #FFFFFF &rarr; 2º Card Benefícios &rarr; 3º Card Ficha Técnica &rarr; 4º Card Conteúdo da Embalagem
         </div>
+      </div>
+      <div class="action-bar__group">
+        <a
+          href="{% url 'dashboard:proposal_export_zip' proposal.pk %}"
+          class="btn btn--outline-blue"
+        >
+          Baixar Kit Completo (.ZIP)
+        </a>
       </div>
     </div>
 
@@ -578,6 +637,120 @@
       {% endfor %}
     </div>
     {% endif %}
+  </section>
+
+  <!-- SEÇÃO SIMULADOR DE VITRINE COMPRADOR (MOBILE 390px & DESKTOP MERCADO LIVRE — ITEM 30) -->
+  <section id="sec-storefront-simulator" class="storefront-sim surface--level-3" aria-label="Simulador de Vitrine Comprador">
+    <div class="storefront-sim__header">
+      <div>
+        <h2 class="storefront-sim__title">Simulador de Vitrine Comprador (Preview em Tempo Real)</h2>
+        <div class="kpi-card__sub">
+          Visualize exatamente como o comprador enxerga o título, a galeria 1200x1200, os 4 destaques e a descrição no celular e no computador.
+        </div>
+      </div>
+      <div class="tabs-pill" role="tablist" aria-label="Modo de Visualização da Vitrine">
+        <button
+          type="button"
+          class="tabs-pill__item tabs-pill__item--active"
+          data-storefront-mode="desktop"
+        >
+          Desktop (Vitrine Mercado Livre)
+        </button>
+        <button
+          type="button"
+          class="tabs-pill__item"
+          data-storefront-mode="mobile"
+        >
+          Mobile (390px)
+        </button>
+      </div>
+    </div>
+
+    <div id="id-storefront-viewport" class="storefront-sim__viewport storefront-sim__viewport--desktop">
+      <div class="storefront-sim__main-grid">
+        <!-- GALERIA INTERATIVA DA VITRINE -->
+        <div class="storefront-sim__gallery">
+          {% if storefront_gallery %}
+          <div class="storefront-sim__stage">
+            <img
+              id="id-storefront-main-img"
+              src="{{ storefront_gallery.0.url }}"
+              alt="Imagem principal da vitrine"
+              class="storefront-sim__main-img"
+            >
+          </div>
+          <div class="storefront-sim__thumbs">
+            {% for g_item in storefront_gallery %}
+            <button
+              type="button"
+              class="storefront-sim__thumb-btn {% if forloop.first %}storefront-sim__thumb-btn--active{% endif %}"
+              data-storefront-thumb-src="{{ g_item.url }}"
+              title="{{ g_item.label }}"
+            >
+              <img src="{{ g_item.url }}" alt="{{ g_item.label }}" class="storefront-sim__thumb-img">
+            </button>
+            {% endfor %}
+          </div>
+          {% else %}
+          <div class="storefront-sim__stage storefront-sim__stage--empty">
+            <span>Gere a Capa Fundo Branco 1200x1200 e os 3 Cards acima para visualizar a galeria completa na vitrine.</span>
+          </div>
+          {% endif %}
+        </div>
+
+        <!-- CABEÇALHO DO ANÚNCIO & DESTAQUES EM TEMPO REAL -->
+        <div class="storefront-sim__buybox">
+          <div class="storefront-sim__condition">
+            Novo &nbsp;|&nbsp; {{ listing.sold_quantity }} vendido(s) &nbsp;|&nbsp; {{ listing.external_id }}
+          </div>
+          <h3 id="id-storefront-title" class="storefront-sim__product-title">
+            {{ proposal.proposed_title }}
+          </h3>
+          <div id="id-storefront-title-alert" class="storefront-sim__title-alert" style="display: none;"></div>
+
+          <div class="storefront-sim__highlights-box">
+            <div class="storefront-sim__section-subtitle">O que você precisa saber sobre este produto</div>
+            <ul id="id-storefront-highlights" class="storefront-sim__highlights-list">
+              {% for hl in card_highlights %}
+              <li>{{ hl }}</li>
+              {% empty %}
+              <li>Preencha os 4 destaques dos cards acima para visualizar aqui.</li>
+              {% endfor %}
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- FICHA TÉCNICA RESUMIDA & PRÉVIA DA DESCRIÇÃO -->
+      <div class="storefront-sim__details-grid">
+        <div class="storefront-sim__specs-panel">
+          <div class="storefront-sim__section-subtitle">Características do produto (Ficha Técnica Comprovada)</div>
+          <div class="storefront-sim__specs-table">
+            {% for attr in proposed_attributes %}
+            <div class="storefront-sim__spec-row">
+              <span class="storefront-sim__spec-name">{{ attr.name }}</span>
+              <strong class="storefront-sim__spec-val">{{ attr.value_name }}</strong>
+            </div>
+            {% empty %}
+            <div class="kpi-card__sub">Nenhum atributo técnico adicional preenchido.</div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="storefront-sim__desc-panel">
+          <div class="storefront-sim__section-subtitle">Descrição do anúncio</div>
+          <div id="id-storefront-description" class="storefront-sim__desc-body storefront-sim__desc-body--collapsed">{{ proposal.proposed_description }}</div>
+          <button
+            type="button"
+            id="id-storefront-desc-toggle"
+            class="btn btn--outline-blue"
+            style="margin-top: 0.75rem;"
+          >
+            Ver descrição completa
+          </button>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- BARRA DE AÇÕES (SURFACE LEVEL 4) -->

@@ -20,8 +20,10 @@ from .views import (
     prompts_seed_defaults,
     prompts_upgrade_v2,
     proposal_detail,
+    proposal_export_zip,
     proposal_generate_images,
     proposal_generate_videos,
+    proposal_ml_keywords,
     quotas_dashboard,
 )
 
@@ -39,7 +41,7 @@ urlpatterns = [
         catalog_optimize_listing,
         name="catalog_optimize",
     ),
-    # Revisão de Propostas e Estúdio de Mídia (Itens 11, 19, 24)
+    # Revisão de Propostas, Estúdio de Mídia, Exportação .ZIP e Autosuggest ML (Itens 11, 19, 24, 30)
     path("proposals/<int:proposal_id>/", proposal_detail, name="proposal_detail"),
     path(
         "proposals/<int:proposal_id>/generate-images/",
@@ -50,6 +52,16 @@ urlpatterns = [
         "proposals/<int:proposal_id>/generate-videos/",
         proposal_generate_videos,
         name="proposal_generate_videos",
+    ),
+    path(
+        "proposals/<int:proposal_id>/export-zip/",
+        proposal_export_zip,
+        name="proposal_export_zip",
+    ),
+    path(
+        "proposals/<int:proposal_id>/ml-keywords/",
+        proposal_ml_keywords,
+        name="proposal_ml_keywords",
     ),
     # Contas & Conexões Zero-Admin (Item 25)
     path("accounts/", accounts_list, name="accounts_list"),

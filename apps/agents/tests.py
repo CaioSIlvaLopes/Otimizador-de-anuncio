@@ -238,12 +238,17 @@ class AgentsPipelineTests(TestCase):
         self.assertLessEqual(audit_2.confidence_score, 60)
         self.assertTrue(any("60" in w for w in audit_2.warnings))
 
+    @patch(
+        "apps.agents.pipeline.fetch_ml_autosuggest",
+        return_value=["mini processador eletrico usb", "triturador alho inox"],
+    )
     @patch("apps.agents.pipeline.download_listing_images", return_value=[])
     @patch("apps.agents.pipeline.GeminiStructuredClient")
     def test_full_pipeline_and_celery_task_status_transition(
         self,
         mock_client_cls: MagicMock,
         _mock_dl: MagicMock,
+        _mock_autosuggest: MagicMock,
     ) -> None:
         """Valida a transição DETECTED -> PROCESSING -> REVIEW e criação de OptimizationProposal."""
         mock_client = MagicMock()

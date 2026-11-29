@@ -864,3 +864,110 @@ class GovernanceTests(TestCase):
         self.assertContains(queue_res, "dashboard/css/dashboard.css")
         self.assertContains(queue_res, "data-theme-toggle")
         self.assertContains(queue_res, "tabs-pill")
+
+    @patch(
+        "apps.governance.views.fetch_ml_autosuggest",
+        return_value=["mini processador eletrico usb", "processador alho 250ml"],
+    )
+    def test_proposal_export_zip_and_ml_keywords_endpoints_and_storefront_simulator_ui(
+        self,
+        mock_autosuggest: MagicMock,
+    ) -> None:
+        """Item 30: valida GET export-zip, GET ml-keywords e presença do Simulador de Vitrine em proposal_detail."""
+        import zipfile
+
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="item30_tester",
+            email="item30@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        account = MarketplaceAccount.objects.create(
+            name="ML Item 30 Store",
+            channel=ChannelChoices.MERCADO_LIVRE,
+            seller_id="909090",
+        )
+        listing = Listing.objects.create(
+            account=account,
+            external_id="MLB_ITEM30_01",
+            sku_readonly="WD-ITEM30-SKU",
+            original_title="Mini Processador Eletrico Usb 250ml",
+            sold_quantity=1,
+            status=ListingStatus.REVIEW,
+        )
+        snapshot = ListingSnapshot.objects.create(
+            listing=listing,
+            raw_item_json={"id": "MLB_ITEM30_01", "title": "Mini Processador"},
+            raw_description_json={"plain_text": "Desc original"},
+            category_attributes_json=[],
+            is_baseline=True,
+        )
+        proposal = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snapshot,
+            extracted_facts_json={
+                "product_type": "Mini Processador",
+                "_ml_autosuggest_terms": ["mini processador usb"],
+            },
+            proposed_title="Mini Processador Alimentos Elétrico USB 250mL 3 Lâminas Inox",
+            proposed_description="Descrição completa pronta para vitrine.",
+            proposed_attributes_json=[
+                {
+                    "id": "MATERIAL",
+                    "name": "Material",
+                    "value_name": "Aço inox",
+                    "source_evidence": "Fonte",
+                },
+                {
+                    "id": "SELLER_SKU",
+                    "name": "SKU",
+                    "value_name": "WD-ITEM30-SKU",
+                    "source_evidence": "Bloqueado",
+                },
+            ],
+            card_highlights_json=["3 Lâminas em Aço Inox", "Copo Compacto 250 mL"],
+            confidence_score=95,
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+
+        # 1. Página proposal_detail exibe botão export-zip, Autosuggest e Simulador de Vitrine
+        detail_res = self.client.get(
+            reverse("dashboard:proposal_detail", args=[proposal.pk])
+        )
+        self.assertEqual(detail_res.status_code, 200)
+        self.assertContains(detail_res, "Baixar Kit Completo (.ZIP)")
+        self.assertContains(detail_res, "Termos Reais do ML (Autosuggest)")
+        self.assertContains(detail_res, "Simulador de Vitrine Comprador")
+        self.assertContains(detail_res, "Mobile (390px)")
+
+        # 2. Endpoint GET /dashboard/proposals/<id>/ml-keywords/?q=processador
+        kw_res = self.client.get(
+            f"{reverse('dashboard:proposal_ml_keywords', args=[proposal.pk])}?q=processador"
+        )
+        self.assertEqual(kw_res.status_code, 200)
+        kw_json = kw_res.json()
+        self.assertEqual(kw_json["query"], "processador")
+        self.assertEqual(
+            kw_json["suggestions"],
+            ["mini processador eletrico usb", "processador alho 250ml"],
+        )
+        mock_autosuggest.assert_called_once_with("processador", limit=8)
+
+        # 3. Endpoint GET /dashboard/proposals/<id>/export-zip/
+        zip_res = self.client.get(
+            reverse("dashboard:proposal_export_zip", args=[proposal.pk])
+        )
+        self.assertEqual(zip_res.status_code, 200)
+        self.assertEqual(zip_res["Content-Type"], "application/zip")
+        self.assertIn(
+            f"kit_MLB_ITEM30_01_proposta_{proposal.pk}.zip",
+            zip_res["Content-Disposition"],
+        )
+        with zipfile.ZipFile(BytesIO(zip_res.content), mode="r") as zf:
+            copy_content = zf.read("00_copy_e_ficha.txt").decode("utf-8")
+            self.assertIn("Mini Processador Alimentos Elétrico USB", copy_content)
+            self.assertIn("AVISO PRE-FLIGHT MERCADO LIVRE", copy_content)
+            self.assertNotIn("WD-ITEM30-SKU", copy_content)
+            self.assertNotIn("SELLER_SKU", copy_content)

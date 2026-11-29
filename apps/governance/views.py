@@ -12,7 +12,7 @@ from django.contrib.auth import authenticate, login as auth_login, logout as aut
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Max, Q
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
@@ -42,6 +42,7 @@ from apps.governance.models import (
     PromptChannelChoices,
     PromptConfig,
 )
+from apps.marketplaces.autosuggest import extract_seed_query, fetch_ml_autosuggest
 from apps.marketplaces.exceptions import (
     CircuitBreakerOpenError,
     DailyPatchQuotaExceededError,
@@ -50,6 +51,7 @@ from apps.marketplaces.exceptions import (
 )
 from apps.marketplaces.sanitizer import FORBIDDEN_ATTRIBUTE_IDS
 from apps.media_studio.models import MediaAssetStatus, MediaAssetType
+from apps.media_studio.services.exporter import build_proposal_kit_zip
 from apps.media_studio.services.pipeline import (
     generate_images_for_proposal,
     generate_videos_for_proposal,
@@ -953,6 +955,51 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
         baseline_snapshot=baseline,
     )
 
+    facts_dict = (
+        proposal.extracted_facts_json
+        if isinstance(proposal.extracted_facts_json, dict)
+        else {}
+    )
+    saved_autosuggest_terms = (
+        facts_dict.get("_ml_autosuggest_terms")
+        if isinstance(facts_dict.get("_ml_autosuggest_terms"), list)
+        else []
+    )
+    autosuggest_seed_query = extract_seed_query(
+        proposal.proposed_title or listing.original_title
+    )
+
+    # Galeria ordenada para o Simulador de Vitrine Comprador (Capa Branca -> 3 Cards -> Fallback original)
+    storefront_order = [
+        MediaAssetType.WHITE_BG_COVER,
+        MediaAssetType.INFO_CARD_BENEFITS,
+        MediaAssetType.INFO_CARD_SPECS,
+        MediaAssetType.INFO_CARD_PACKAGE,
+    ]
+    latest_img_by_type: dict[str, str] = {}
+    for img_asset in studio_image_assets:
+        if img_asset.asset_type in storefront_order and img_asset.file:
+            latest_img_by_type[img_asset.asset_type] = img_asset.file.url
+
+    storefront_gallery: list[dict[str, str]] = []
+    label_map = dict(MediaAssetType.choices)
+    for asset_code in storefront_order:
+        if asset_code in latest_img_by_type:
+            storefront_gallery.append(
+                {
+                    "url": latest_img_by_type[asset_code],
+                    "label": str(label_map.get(asset_code, asset_code)),
+                }
+            )
+    if not storefront_gallery:
+        for idx, pic_url in enumerate(original_pictures, start=1):
+            storefront_gallery.append(
+                {
+                    "url": pic_url,
+                    "label": f"Foto Original #{idx}",
+                }
+            )
+
     context = {
         **_base_dashboard_context(active_nav="queue"),
         "proposal": proposal,
@@ -967,15 +1014,59 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
         "highlight_slots": highlight_slots,
         "video_script": video_script,
         "video_scenes_text": video_scenes_text,
-        "extracted_facts": proposal.extracted_facts_json or {},
+        "extracted_facts": facts_dict,
         "studio_image_assets": studio_image_assets,
         "studio_video_assets": studio_video_assets,
         "dry_run_result": dry_run_result,
         "dry_run_json_pretty": dry_run_json_pretty,
         "proposal_versions": proposal_versions,
         "seo_checklist": seo_checklist,
+        "autosuggest_seed_query": autosuggest_seed_query,
+        "saved_autosuggest_terms": saved_autosuggest_terms,
+        "storefront_gallery": storefront_gallery,
     }
     return render(request, "dashboard/proposal_detail.html", context)
+
+
+@dashboard_staff_required
+@require_GET
+def proposal_export_zip(request: HttpRequest, proposal_id: int) -> HttpResponse:
+    """Exporta em 1 clique o Kit Completo (.ZIP) em memória com copy, ficha técnica, capa, cards e vídeos."""
+    proposal = get_object_or_404(
+        OptimizationProposal.objects.select_related(
+            "listing",
+            "listing__account",
+            "baseline_snapshot",
+        ),
+        pk=proposal_id,
+    )
+    zip_bytes, zip_filename = build_proposal_kit_zip(proposal)
+    response = HttpResponse(zip_bytes, content_type="application/zip")
+    response["Content-Disposition"] = f'attachment; filename="{zip_filename}"'
+    return response
+
+
+@dashboard_staff_required
+@require_GET
+def proposal_ml_keywords(request: HttpRequest, proposal_id: int) -> JsonResponse:
+    """Consulta sob demanda o Autosuggest público do Mercado Livre e retorna sugestões JSON."""
+    proposal = get_object_or_404(
+        OptimizationProposal.objects.select_related("listing"),
+        pk=proposal_id,
+    )
+    raw_query = request.GET.get("q", "").strip()
+    if not raw_query:
+        raw_query = extract_seed_query(
+            proposal.proposed_title or proposal.listing.original_title
+        )
+    suggestions = fetch_ml_autosuggest(raw_query, limit=8)
+    return JsonResponse(
+        {
+            "proposal_id": proposal.pk,
+            "query": raw_query,
+            "suggestions": suggestions,
+        }
+    )
 
 
 # ==============================================================================
