@@ -126,9 +126,12 @@
     </div>
 
     {% if acc.last_error_message %}
-    <div class="auditor-box" style="margin: 0.75rem 0; padding: 0.75rem 1rem;">
-      <strong style="color: #f97316; font-size: 0.8rem;">Último Erro Registrado:</strong>
-      <div style="font-size: 0.825rem; margin-top: 0.25rem;">{{ acc.last_error_message }}</div>
+    <div class="alert-bar alert-bar--critical" style="margin: 0.75rem 0;">
+      <span class="alert-bar__icon" aria-hidden="true">!</span>
+      <div>
+        <strong style="font-size: 0.8rem;">Último Erro Registrado:</strong>
+        <div style="font-size: 0.825rem; margin-top: 0.2rem;">{{ acc.last_error_message }}</div>
+      </div>
     </div>
     {% endif %}
 

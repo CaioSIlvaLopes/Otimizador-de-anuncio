@@ -430,6 +430,75 @@ class GovernanceTests(TestCase):
         self.assertEqual(called_kwargs["rembg_model"], "silueta")
         self.assertTrue(called_kwargs["add_contact_shadow"])
 
+    @patch("apps.governance.views.generate_videos_for_proposal")
+    def test_proposal_generate_videos_endpoint_passes_voice_rate_motion_and_bgm(
+        self,
+        mock_gen_videos: MagicMock,
+    ) -> None:
+        """POST /dashboard/proposals/<id>/generate-videos/ deve repassar voice, rate, motion_style e BGM."""
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="video_operator",
+            email="video@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        account = MarketplaceAccount.objects.create(
+            name="ML Video Store",
+            channel=ChannelChoices.MERCADO_LIVRE,
+            seller_id="1122",
+        )
+        listing = Listing.objects.create(
+            account=account,
+            external_id="MLB_VIDEO_01",
+            original_title="Produto Vídeo Web",
+            status=ListingStatus.REVIEW,
+        )
+        snapshot = ListingSnapshot.objects.create(
+            listing=listing,
+            raw_item_json={"id": "MLB_VIDEO_01", "title": "Produto Vídeo Web"},
+            raw_description_json={"plain_text": "Desc"},
+            category_attributes_json=[],
+            is_baseline=True,
+        )
+        proposal = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snapshot,
+            proposed_title="Título Vídeo Web",
+            proposed_description="Descrição Vídeo Web",
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+
+        mock_gen_videos.return_value = [MagicMock(), MagicMock()]
+        fake_bgm = SimpleUploadedFile(
+            name="trilha_fundo.mp3",
+            content=b"ID3fakemp3content",
+            content_type="audio/mpeg",
+        )
+
+        vid_url = reverse("dashboard:proposal_generate_videos", args=[proposal.pk])
+        res = self.client.post(
+            vid_url,
+            {
+                "voice": "pt-BR-AntonioNeural",
+                "rate": "+15%",
+                "motion_style": "ken_burns",
+                "bgm_volume": "0.18",
+                "bgm_file": fake_bgm,
+            },
+            follow=True,
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "gerados com sucesso")
+        mock_gen_videos.assert_called_once()
+        called_kwargs = mock_gen_videos.call_args.kwargs
+        self.assertEqual(called_kwargs["voice"], "pt-BR-AntonioNeural")
+        self.assertEqual(called_kwargs["rate"], "+15%")
+        self.assertEqual(called_kwargs["motion_style"], "ken_burns")
+        self.assertAlmostEqual(called_kwargs["bgm_volume"], 0.18)
+        self.assertIsNotNone(called_kwargs["bgm_path"])
+
     @override_settings(FERNET_KEY="Y2hhdmUtZmVybmV0LWRlLXRlc3RlLTMyLWJ5dGVzLXY=")
     def test_zero_admin_accounts_crud_breaker_reset_and_token_secrecy(self) -> None:
         """/dashboard/accounts/ deve criar/editar conta, resetar breaker e nunca vazar tokens no HTML."""
@@ -648,3 +717,150 @@ class GovernanceTests(TestCase):
         self.assertContains(res, "Timeout simulado na API Gemini")
         self.assertNotContains(res, "AIzaSy_SUPER_SECRET_GEMINI_KEY_NEVER_LEAK")
         self.assertNotContains(res, "FERNET_SUPER_SECRET_KEY_NEVER_LEAK_12345")
+
+    def test_seed_default_prompts_upgrade_v2_cli_and_web_endpoint_idempotency(
+        self,
+    ) -> None:
+        """Item 28: seed_default_prompts --upgrade-v2 e POST /dashboard/prompts/upgrade-v2/ ativam v2 e preservam v1."""
+        call_command("seed_default_prompts")
+        self.assertEqual(PromptConfig.objects.filter(version=1, is_active=True).count(), 4)
+
+        # 1. Upgrade via CLI
+        call_command("seed_default_prompts", upgrade_v2=True)
+        self.assertEqual(PromptConfig.objects.filter(version=2, is_active=True).count(), 4)
+        self.assertEqual(PromptConfig.objects.filter(version=1, is_active=False).count(), 4)
+        self.assertEqual(PromptConfig.objects.count(), 8)
+
+        # 2. Upgrade via endpoint web (idempotente: não deve duplicar v2)
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="v2_upgrader",
+            email="v2@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        res = self.client.post(
+            reverse("dashboard:prompts_upgrade_v2"),
+            follow=True,
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Prompts Calibrados (v2) aplicados com sucesso")
+        self.assertEqual(PromptConfig.objects.count(), 8)
+        self.assertEqual(PromptConfig.objects.filter(version=2, is_active=True).count(), 4)
+        self.assertEqual(PromptConfig.objects.filter(version=1, is_active=False).count(), 4)
+
+        active_seo = PromptConfig.get_active(
+            AgentNameChoices.SEO_COPY,
+            PromptChannelChoices.MERCADO_LIVRE,
+        )
+        self.assertIsNotNone(active_seo)
+        self.assertEqual(active_seo.version, 2)
+        self.assertIn("FÓRMULA OBRIGATÓRIA DE TÍTULO", active_seo.system_prompt)
+
+    def test_proposal_detail_renders_version_switcher_and_seo_checklist(self) -> None:
+        """Item 28: /dashboard/proposals/<id>/ deve exibir seletor de versões (2+ propostas) e Checklist SEO."""
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="seo_reviewer",
+            email="seo@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        account = MarketplaceAccount.objects.create(
+            name="ML Comparador v1 vs v2",
+            channel=ChannelChoices.MERCADO_LIVRE,
+            seller_id="334455",
+        )
+        listing = Listing.objects.create(
+            account=account,
+            external_id="MLB_COMPARE_28",
+            sku_readonly="WD-COMP-28",
+            original_title="Mini Processador Eletrico Usb 250ml",
+            sold_quantity=0,
+            status=ListingStatus.REVIEW,
+        )
+        snapshot = ListingSnapshot.objects.create(
+            listing=listing,
+            raw_item_json={
+                "id": "MLB_COMPARE_28",
+                "title": "Mini Processador Eletrico Usb 250ml",
+            },
+            raw_description_json={
+                "plain_text": "Mini processador 250 mL recarregável USB com 3 lâminas em aço inox."
+            },
+            category_attributes_json=[],
+            is_baseline=True,
+        )
+
+        p1 = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snapshot,
+            extracted_facts_json={"product_type": "Mini Processador", "material": "Aço Inox"},
+            proposed_title="Mini Processador Elétrico USB 250ml",
+            proposed_description="Cansado de cortar alho? Experimente nosso processador.",
+            card_highlights_json=["3 Lâminas Inox"],
+            confidence_score=82,
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+        p2 = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snapshot,
+            extracted_facts_json={"product_type": "Mini Processador", "material": "Aço Inox"},
+            proposed_title="Mini Processador Alimentos Elétrico USB 250mL 3 Lâminas Inox",
+            proposed_description=(
+                "Mini processador elétrico portátil com copo de 250 mL e 3 lâminas em aço inox "
+                "para triturar alho, cebola e temperos com acionamento de 1 toque."
+            ),
+            proposed_attributes_json=[
+                {
+                    "id": "MATERIAL",
+                    "name": "Material",
+                    "value_name": "Aço inox",
+                    "source_evidence": "3 lâminas em aço inox",
+                }
+            ],
+            card_highlights_json=[
+                "3 Lâminas em Aço Inox",
+                "Copo Compacto de 250 mL",
+                "Bateria Recarregável via USB",
+                "Acionamento Prático em 1 Toque",
+            ],
+            confidence_score=98,
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+
+        res = self.client.get(reverse("dashboard:proposal_detail", args=[p2.pk]))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Versões desta Proposta:")
+        self.assertContains(res, f"#{p1.pk} (v1) — Nota 82")
+        self.assertContains(res, f"#{p2.pk} (v2) — Nota 98 [Atual]")
+        self.assertContains(res, "Checklist SEO &amp; Qualidade")
+        self.assertContains(res, "OK — Copy direta sem clichês")
+        self.assertContains(res, "OK — 100% comprovado na fonte")
+        self.assertContains(res, "OK — 4/4 curtos")
+
+    def test_tactile_ui_theme_toggle_and_stylesheet_present_on_login_and_dashboard(
+        self,
+    ) -> None:
+        """Item 29: /dashboard/login/ e /dashboard/ devem carregar dashboard.css e o botão data-theme-toggle."""
+        login_res = self.client.get(reverse("dashboard:login"))
+        self.assertEqual(login_res.status_code, 200)
+        self.assertContains(login_res, "dashboard/css/dashboard.css")
+        self.assertContains(login_res, "data-theme-toggle")
+        self.assertContains(login_res, "otimizador-theme")
+
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="theme_tester",
+            email="theme@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        queue_res = self.client.get(reverse("dashboard:queue"))
+        self.assertEqual(queue_res.status_code, 200)
+        self.assertContains(queue_res, "dashboard/css/dashboard.css")
+        self.assertContains(queue_res, "data-theme-toggle")
+        self.assertContains(queue_res, "tabs-pill")

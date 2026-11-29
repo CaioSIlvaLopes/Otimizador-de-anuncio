@@ -37,7 +37,10 @@ from apps.media_studio.services.pipeline import (
     generate_images_for_proposal,
     generate_videos_for_proposal,
 )
-from apps.media_studio.services.video_studio import render_product_video
+from apps.media_studio.services.video_studio import (
+    build_ass_subtitles,
+    render_product_video,
+)
 from apps.media_studio.tasks import (
     generate_proposal_images_task,
     generate_proposal_videos_task,
@@ -305,43 +308,87 @@ class MediaStudioPhase4ATests(TestCase):
         )
         self.assertEqual(MediaAsset.objects.count(), 0)
 
+    def test_build_ass_subtitles_headers_margins_and_auto_line_wrapping(self) -> None:
+        """build_ass_subtitles deve configurar PlayResX/Y, MarginV=320 (9:16) vs 90 (1:1) e quebra com \\N."""
+        long_sentence = (
+            "Mini processador elétrico recarregável via USB com três lâminas em aço inox"
+        )
+        ass_9_16 = build_ass_subtitles(
+            segments=[long_sentence],
+            total_duration=6.0,
+            aspect_ratio="9:16",
+        )
+        self.assertIn("[Script Info]", ass_9_16)
+        self.assertIn("PlayResX: 1080", ass_9_16)
+        self.assertIn("PlayResY: 1920", ass_9_16)
+        self.assertIn(",60,60,320,1", ass_9_16)
+        self.assertIn("\\N", ass_9_16)
+
+        ass_1_1 = build_ass_subtitles(
+            segments=[long_sentence],
+            total_duration=6.0,
+            aspect_ratio="1:1",
+        )
+        self.assertIn("PlayResX: 1080", ass_1_1)
+        self.assertIn("PlayResY: 1080", ass_1_1)
+        self.assertIn(",60,60,90,1", ass_1_1)
+        self.assertIn("\\N", ass_1_1)
+
     @patch("apps.media_studio.services.video_studio.resolve_ffmpeg_binary", return_value="ffmpeg")
     @patch("apps.media_studio.services.video_studio.subprocess.run")
-    def test_render_product_video_builds_ffmpeg_commands_for_9_16_and_1_1_with_relative_subs(
+    def test_render_product_video_builds_ffmpeg_commands_with_zoompan_xfade_ass_and_bgm_amix(
         self,
         mock_subprocess_run: MagicMock,
         _mock_ffmpeg_bin: MagicMock,
     ) -> None:
-        """Valida argumentos FFmpeg para 9:16 (1080x1920) e 1:1 (1080x1080) e legenda relativa subs.srt."""
+        """Valida filtergraph FFmpeg contendo zoompan, xfade, ass=subs.ass relativo (cwd) e -stream_loop -1 + amix."""
         mock_proc = MagicMock()
         mock_proc.returncode = 0
         mock_subprocess_run.return_value = mock_proc
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
-            slide_path = tmp_path / "source_card.png"
-            slide_path.write_bytes(_make_fake_png_bytes(1200, 1200))
-            srt_path = tmp_path / "custom.srt"
-            srt_path.write_text(
-                "1\n00:00:00,000 --> 00:00:03,000\nLegenda de teste\n",
-                encoding="utf-8",
+            slide_1 = tmp_path / "source_card_1.png"
+            slide_2 = tmp_path / "source_card_2.png"
+            slide_1.write_bytes(_make_fake_png_bytes(1200, 1200))
+            slide_2.write_bytes(_make_fake_png_bytes(1200, 1200))
+
+            ass_path = tmp_path / "custom.ass"
+            build_ass_subtitles(
+                segments=["Cena 1 com zoom", "Cena 2 com crossfade"],
+                total_duration=9.0,
+                aspect_ratio="9:16",
+                output_path=ass_path,
             )
+
+            narr_path = tmp_path / "voice.mp3"
+            narr_path.write_bytes(b"ID3fakevoice")
+            bgm_file = tmp_path / "music.mp3"
+            bgm_file.write_bytes(b"ID3fakemusic")
 
             out_9_16 = tmp_path / "video_9_16.mp4"
             res_9_16 = render_product_video(
-                image_paths=[slide_path],
-                audio_path=None,
-                subtitle_path=srt_path,
+                image_paths=[slide_1, slide_2],
+                audio_path=narr_path,
+                subtitle_path=ass_path,
                 aspect_ratio="9:16",
                 output_path=out_9_16,
                 total_duration=9.0,
+                motion_style="ken_burns",
+                bgm_path=bgm_file,
+                bgm_volume=0.12,
             )
             self.assertEqual((res_9_16["width"], res_9_16["height"]), (1080, 1920))
+            self.assertTrue(res_9_16["has_bgm"])
 
             call_9_16 = mock_subprocess_run.call_args_list[0]
             cmd_9_16_str = " ".join(call_9_16.args[0])
             self.assertIn("1080:1920", cmd_9_16_str)
-            self.assertIn("subtitles=subs.srt", cmd_9_16_str)
+            self.assertIn("zoompan=", cmd_9_16_str)
+            self.assertIn("xfade=transition=fade", cmd_9_16_str)
+            self.assertIn("ass=subs.ass", cmd_9_16_str)
+            self.assertIn("-stream_loop -1", cmd_9_16_str)
+            self.assertIn("amix=inputs=2", cmd_9_16_str)
             self.assertIn("libx264", cmd_9_16_str)
             self.assertIn("yuv420p", cmd_9_16_str)
             self.assertIn("+faststart", cmd_9_16_str)
@@ -349,18 +396,21 @@ class MediaStudioPhase4ATests(TestCase):
 
             out_1_1 = tmp_path / "video_1_1.mp4"
             res_1_1 = render_product_video(
-                image_paths=[slide_path],
+                image_paths=[slide_1, slide_2],
                 audio_path=None,
-                subtitle_path=srt_path,
+                subtitle_path=ass_path,
                 aspect_ratio="1:1",
                 output_path=out_1_1,
                 total_duration=9.0,
+                motion_style="ken_burns",
             )
             self.assertEqual((res_1_1["width"], res_1_1["height"]), (1080, 1080))
             call_1_1 = mock_subprocess_run.call_args_list[1]
             cmd_1_1_str = " ".join(call_1_1.args[0])
             self.assertIn("1080:1080", cmd_1_1_str)
-            self.assertIn("subtitles=subs.srt", cmd_1_1_str)
+            self.assertIn("zoompan=", cmd_1_1_str)
+            self.assertIn("xfade=transition=fade", cmd_1_1_str)
+            self.assertIn("ass=subs.ass", cmd_1_1_str)
 
     @patch("apps.media_studio.services.pipeline.render_product_video")
     @patch("apps.media_studio.services.pipeline.synthesize_narration_and_subtitles")

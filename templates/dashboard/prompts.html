@@ -12,6 +12,16 @@
       </div>
     </div>
     <div class="action-bar__group">
+      <form method="post" action="{% url 'dashboard:prompts_upgrade_v2' %}" style="display: inline;">
+        {% csrf_token %}
+        <button
+          type="submit"
+          class="btn btn--primary"
+          data-loading-text="Aplicando Prompts v2..."
+        >
+          Aplicar Prompts Calibrados (v2)
+        </button>
+      </form>
       <form method="post" action="{% url 'dashboard:prompts_seed_defaults' %}" style="display: inline;">
         {% csrf_token %}
         <button
@@ -22,14 +32,33 @@
           Garantir Prompts Padrão
         </button>
       </form>
-      <a href="{% url 'dashboard:prompt_new' %}" class="btn btn--primary">
+      <a href="{% url 'dashboard:prompt_new' %}" class="btn btn--outline-blue">
         + Novo Prompt / Versão
       </a>
     </div>
   </div>
 </section>
 
-<section class="filter-bar" aria-label="Filtros de Prompts">
+<section class="filter-bar surface--level-2" aria-label="Filtros de Prompts">
+  <div style="margin-bottom: 0.9rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65rem;">
+    <span class="filter-bar__label">Trilho de Sub-Agentes:</span>
+    <nav class="tabs-pill" aria-label="Abas de Sub-Agentes">
+      <a
+        href="{% url 'dashboard:prompts_list' %}{% if selected_channel %}?channel={{ selected_channel }}{% endif %}"
+        class="tabs-pill__item {% if not selected_agent %}tabs-pill__item--active{% endif %}"
+      >
+        Todos
+      </a>
+      {% for code, label in agent_choices %}
+      <a
+        href="{% url 'dashboard:prompts_list' %}?agent_name={{ code }}{% if selected_channel %}&amp;channel={{ selected_channel }}{% endif %}"
+        class="tabs-pill__item {% if selected_agent == code %}tabs-pill__item--active{% endif %}"
+      >
+        {{ code }}
+      </a>
+      {% endfor %}
+    </nav>
+  </div>
   <form method="get" class="filter-bar__form">
     <div class="filter-bar__group">
       <label class="filter-bar__label" for="id-filter-agent">Sub-Agente</label>

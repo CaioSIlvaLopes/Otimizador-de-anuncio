@@ -33,7 +33,26 @@
   </div>
 </section>
 
-<section class="filter-bar" aria-label="Filtros da Fila">
+<section class="filter-bar surface--level-2" aria-label="Filtros da Fila">
+  <div style="margin-bottom: 0.9rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65rem;">
+    <span class="filter-bar__label">Filtro Rápido por Status:</span>
+    <nav class="tabs-pill" aria-label="Abas de Status da Fila">
+      <a
+        href="{% url 'dashboard:queue' %}{% if selected_account or selected_channel %}?account={{ selected_account }}&amp;channel={{ selected_channel }}{% endif %}"
+        class="tabs-pill__item {% if not selected_status %}tabs-pill__item--active{% endif %}"
+      >
+        Todos
+      </a>
+      {% for code, label in status_choices %}
+      <a
+        href="{% url 'dashboard:queue' %}?status={{ code }}{% if selected_account %}&amp;account={{ selected_account }}{% endif %}{% if selected_channel %}&amp;channel={{ selected_channel }}{% endif %}"
+        class="tabs-pill__item {% if selected_status == code %}tabs-pill__item--active{% endif %}"
+      >
+        {{ label }}
+      </a>
+      {% endfor %}
+    </nav>
+  </div>
   <form method="get" class="filter-bar__form">
     <div class="filter-bar__group">
       <label class="filter-bar__label" for="id-filter-account">Conta / Loja</label>

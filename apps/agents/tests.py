@@ -335,3 +335,171 @@ class AgentsPipelineTests(TestCase):
         self.assertEqual(l2.sku_readonly, "WD-TWS-002")
         self.assertTrue(l1.snapshots.filter(is_baseline=True).exists())
         self.assertTrue(l2.snapshots.filter(is_baseline=True).exists())
+
+    def test_auditor_ai_cliche_detector_adds_warning_and_caps_score_at_85(self) -> None:
+        """Item 28: Texto com 'Cansado de...' deve gerar warning de clichê e limitar confidence_score <= 85."""
+        mock_client = MagicMock(spec=GeminiStructuredClient)
+        mock_client.generate_structured.return_value = (
+            AuditorOutput(
+                confidence_score=98,
+                has_hallucination_risk=False,
+                forbidden_terms_found=[],
+                warnings=[],
+                summary="Copy aprovada pelo LLM.",
+            ),
+            {"input_tokens": 100, "output_tokens": 40, "total_tokens": 140},
+        )
+
+        facts = ExtractedFacts(
+            product_type="Mini Processador Elétrico",
+            material="Aço Inox",
+            verified_features=["Capacidade 250 mL", "Recarregável USB"],
+        )
+        attrs = AttributesOutput(attributes=[])
+        seo_with_cliche = SeoCopyOutput(
+            proposed_title="Mini Processador Alimentos Elétrico USB 250ml 3 Lâminas Inox",
+            proposed_description=(
+                "Cansado de picar alho na mão todos os dias? Eleve sua rotina na cozinha "
+                "com o mini processador de 250 mL com 3 lâminas em aço inox."
+            ),
+            card_highlights=["3 Lâminas em Aço Inox", "Copo Compacto de 250 mL"],
+            video_script=VideoScriptDraft(
+                hook="Tritura alho em segundos.",
+                scenes=["Copo de 250 mL com 3 lâminas inox"],
+                cta="Confira os detalhes no anúncio.",
+            ),
+        )
+
+        audit_out, _ = run_auditor(
+            extracted_facts=facts,
+            filled_attributes=attrs,
+            seo_copy=seo_with_cliche,
+            channel="MERCADO_LIVRE",
+            client=mock_client,
+        )
+        self.assertLessEqual(audit_out.confidence_score, 85)
+        self.assertGreater(audit_out.confidence_score, 60)
+        self.assertFalse(audit_out.has_hallucination_risk)
+        self.assertTrue(
+            any("cansado de" in w.lower() for w in audit_out.warnings)
+        )
+
+    def test_auditor_deterministic_technical_hallucination_detector_blocks_unverified_bivolt_or_watts(
+        self,
+    ) -> None:
+        """Item 28: Mencionar 'Bivolt' ou '1500W' sem existir na fonte ativa has_hallucination_risk e score <= 60."""
+        mock_client = MagicMock(spec=GeminiStructuredClient)
+        mock_client.generate_structured.side_effect = lambda **_: (
+            AuditorOutput(
+                confidence_score=96,
+                has_hallucination_risk=False,
+                forbidden_terms_found=[],
+                warnings=[],
+                summary="Sem erros detectados pelo LLM.",
+            ),
+            {"input_tokens": 100, "output_tokens": 40, "total_tokens": 140},
+        )
+
+        attrs = AttributesOutput(attributes=[])
+        seo_claiming_bivolt_and_power = SeoCopyOutput(
+            proposed_title="Marmiteira Elétrica Térmica Bivolt 1500W Aquecimento Rápido",
+            proposed_description=(
+                "Marmiteira térmica elétrica Bivolt com 1500W de potência e divisória interna."
+            ),
+            card_highlights=["Divisória Interna Removível", "Trava Lateral Segura"],
+            video_script=VideoScriptDraft(
+                hook="Almoço quente no trabalho.",
+                scenes=["Divisória prática"],
+                cta="Veja as especificações.",
+            ),
+        )
+
+        # Caso 1: Fonte/fatos NÃO possuem voltagem nem potência -> deve bloquear com score <= 60
+        facts_without_specs = ExtractedFacts(
+            product_type="Marmiteira Elétrica",
+            voltage=None,
+            verified_features=["Divisória interna removível"],
+            missing_critical_info=["voltage", "power"],
+        )
+        audit_hallucinated, _ = run_auditor(
+            extracted_facts=facts_without_specs,
+            filled_attributes=attrs,
+            seo_copy=seo_claiming_bivolt_and_power,
+            channel="MERCADO_LIVRE",
+            client=mock_client,
+            raw_item_json={"title": "Marmiteira Eletrica Termica Preta"},
+            raw_description_json={"plain_text": "Marmiteira térmica com divisória."},
+        )
+        self.assertTrue(audit_hallucinated.has_hallucination_risk)
+        self.assertLessEqual(audit_hallucinated.confidence_score, 60)
+        self.assertTrue(
+            any("bivolt" in w.lower() for w in audit_hallucinated.warnings)
+        )
+        self.assertTrue(
+            any("1500w" in w.lower() for w in audit_hallucinated.warnings)
+        )
+
+        # Caso 2: Fonte/fatos comprovam 'Bivolt' e '1500W' -> deve passar sem alerta de alucinação
+        facts_verified = ExtractedFacts(
+            product_type="Marmiteira Elétrica",
+            voltage="Bivolt",
+            verified_features=["Potência comprovada de 1500W", "Divisória interna"],
+        )
+        audit_verified, _ = run_auditor(
+            extracted_facts=facts_verified,
+            filled_attributes=attrs,
+            seo_copy=seo_claiming_bivolt_and_power,
+            channel="MERCADO_LIVRE",
+            client=mock_client,
+        )
+        self.assertFalse(audit_verified.has_hallucination_risk)
+        self.assertEqual(audit_verified.confidence_score, 96)
+        self.assertEqual(audit_verified.warnings, [])
+
+    def test_auditor_card_highlights_length_and_title_quality_warnings(self) -> None:
+        """Item 28: card_highlights > 55 chars ou título curto / ALL CAPS deve gerar warning objetivo."""
+        mock_client = MagicMock(spec=GeminiStructuredClient)
+        mock_client.generate_structured.return_value = (
+            AuditorOutput(
+                confidence_score=95,
+                has_hallucination_risk=False,
+                forbidden_terms_found=[],
+                warnings=[],
+                summary="OK",
+            ),
+            {"input_tokens": 90, "output_tokens": 30, "total_tokens": 120},
+        )
+
+        facts = ExtractedFacts(product_type="Mini Processador")
+        attrs = AttributesOutput(attributes=[])
+        long_highlight = (
+            "Este destaque é propositalmente muito longo para ultrapassar cinquenta e cinco caracteres no card"
+        )
+        self.assertGreater(len(long_highlight), 55)
+
+        seo_bad_media = SeoCopyOutput(
+            proposed_title="MINI PROCESSADOR USB",
+            proposed_description="Mini processador recarregável via USB com copo acrílico.",
+            card_highlights=[long_highlight, "3 Lâminas em Aço Inox"],
+            video_script=VideoScriptDraft(
+                hook="Hook curto",
+                scenes=["Cena 1"],
+                cta="CTA curto",
+            ),
+        )
+        audit_out, _ = run_auditor(
+            extracted_facts=facts,
+            filled_attributes=attrs,
+            seo_copy=seo_bad_media,
+            channel="MERCADO_LIVRE",
+            client=mock_client,
+        )
+        self.assertTrue(
+            any("Qualidade de Mídia" in w and "55" in w for w in audit_out.warnings)
+        )
+        self.assertTrue(
+            any("subaproveitado" in w for w in audit_out.warnings)
+        )
+        self.assertTrue(
+            any("MAIÚSCULAS" in w for w in audit_out.warnings)
+        )

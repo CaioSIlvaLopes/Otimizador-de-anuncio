@@ -18,7 +18,10 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from apps.accounts_vault.models import ChannelChoices, MarketplaceAccount
-from apps.agents.pipeline import OptimizationPipelineService
+from apps.agents.pipeline import (
+    OptimizationPipelineService,
+    evaluate_proposal_seo_metrics,
+)
 from apps.catalog.management.commands.seed_mock_wedrop_listings import (
     MOCK_CATEGORY_ATTRIBUTES,
 )
@@ -32,7 +35,7 @@ from apps.catalog.models import (
 from apps.catalog.services.publisher import publish_proposal, simulate_proposal_patch
 from apps.catalog.services.rollback import rollback_listing_to_baseline
 from apps.catalog.services.watcher import sync_account_listings
-from apps.governance.defaults import DEFAULT_PROMPTS
+from apps.governance.defaults import DEFAULT_PROMPTS, upgrade_prompts_to_v2
 from apps.governance.models import (
     AgentNameChoices,
     DailyQuotaLog,
@@ -88,6 +91,18 @@ def _save_uploaded_source_image(uploaded_file: Any) -> tuple[str, str]:
     if ext not in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
         ext = ".jpg"
     unique_name = f"uploads/source/product_{uuid.uuid4().hex[:12]}{ext}"
+    saved_rel_path = default_storage.save(unique_name, uploaded_file)
+    abs_path = str(Path(settings.MEDIA_ROOT) / saved_rel_path)
+    media_url = default_storage.url(saved_rel_path)
+    return abs_path, media_url
+
+
+def _save_uploaded_bgm_file(uploaded_file: Any) -> tuple[str, str]:
+    """Salva uma trilha sonora (MP3/WAV) enviada pelo navegador em media/uploads/bgm/."""
+    ext = Path(uploaded_file.name).suffix.lower() or ".mp3"
+    if ext not in {".mp3", ".wav", ".m4a", ".ogg"}:
+        ext = ".mp3"
+    unique_name = f"uploads/bgm/bgm_{uuid.uuid4().hex[:12]}{ext}"
     saved_rel_path = default_storage.save(unique_name, uploaded_file)
     abs_path = str(Path(settings.MEDIA_ROOT) / saved_rel_path)
     media_url = default_storage.url(saved_rel_path)
@@ -538,7 +553,7 @@ def catalog_optimize_listing(request: HttpRequest, listing_id: int) -> HttpRespo
 @dashboard_staff_required
 @require_POST
 def proposal_generate_images(request: HttpRequest, proposal_id: int) -> HttpResponse:
-    """Recebe upload opcional de foto real, atualiza highlights/atributos e gera Capa 1200x1200 + 2 Cards."""
+    """Recebe upload opcional de foto real, tema/modelo/sombra e gera Capa 1200x1200 + 3 Cards."""
     proposal = get_object_or_404(
         OptimizationProposal.objects.select_related(
             "listing",
@@ -609,6 +624,88 @@ def proposal_generate_images(request: HttpRequest, proposal_id: int) -> HttpResp
         messages.error(
             request,
             f"Falha ao gerar Capa e Cards no Estúdio de Mídia: {exc}",
+        )
+
+    return redirect("dashboard:proposal_detail", proposal_id=proposal.pk)
+
+
+@dashboard_staff_required
+@require_POST
+def proposal_generate_videos(request: HttpRequest, proposal_id: int) -> HttpResponse:
+    """Recebe voz, ritmo, estilo de movimento e trilha BGM opcional e gera os vídeos 9:16 e 1:1."""
+    proposal = get_object_or_404(
+        OptimizationProposal.objects.select_related(
+            "listing",
+            "baseline_snapshot",
+        ),
+        pk=proposal_id,
+    )
+
+    _apply_edits_from_post(request, proposal)
+    proposal.save(
+        update_fields=[
+            "proposed_title",
+            "proposed_description",
+            "proposed_attributes_json",
+            "card_highlights_json",
+            "video_script_json",
+            "updated_at",
+        ]
+    )
+
+    voice = (
+        request.POST.get("voice")
+        or request.POST.get("tts_voice")
+        or "pt-BR-FranciscaNeural"
+    ).strip()
+    rate = (
+        request.POST.get("rate")
+        or request.POST.get("tts_rate")
+        or "+8%"
+    ).strip()
+    motion_style = (request.POST.get("motion_style") or "ken_burns").strip()
+
+    raw_vol = (request.POST.get("bgm_volume") or "0.12").strip()
+    try:
+        bgm_volume = max(0.05, min(0.30, float(raw_vol)))
+    except ValueError:
+        bgm_volume = 0.12
+
+    bgm_path: str | None = None
+    uploaded_bgm = request.FILES.get("bgm_file") or request.FILES.get("bgm")
+    if uploaded_bgm:
+        abs_bgm, url_bgm = _save_uploaded_bgm_file(uploaded_bgm)
+        bgm_path = abs_bgm
+        proposal.media_assets_json = {
+            **(proposal.media_assets_json or {}),
+            "uploaded_bgm_path": abs_bgm,
+            "uploaded_bgm_url": url_bgm,
+        }
+        proposal.save(update_fields=["media_assets_json", "updated_at"])
+    elif isinstance(proposal.media_assets_json, dict) and proposal.media_assets_json.get(
+        "uploaded_bgm_path"
+    ):
+        candidate_bgm = str(proposal.media_assets_json["uploaded_bgm_path"])
+        if Path(candidate_bgm).exists():
+            bgm_path = candidate_bgm
+
+    try:
+        videos = generate_videos_for_proposal(
+            proposal=proposal,
+            voice=voice,
+            rate=rate,
+            motion_style=motion_style,
+            bgm_path=bgm_path,
+            bgm_volume=bgm_volume,
+        )
+        messages.success(
+            request,
+            f"{len(videos)} vídeo(s) (9:16 e 1:1) gerados com sucesso ({motion_style}, voz {voice} {rate})!",
+        )
+    except Exception as exc:
+        messages.error(
+            request,
+            f"Não foi possível gerar os vídeos: {exc}",
         )
 
     return redirect("dashboard:proposal_detail", proposal_id=proposal.pk)
@@ -687,29 +784,7 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
             return proposal_generate_images(request, proposal_id=proposal.pk)
 
         elif action == "generate_videos":
-            _apply_edits_from_post(request, proposal)
-            proposal.save(
-                update_fields=[
-                    "proposed_title",
-                    "proposed_description",
-                    "proposed_attributes_json",
-                    "card_highlights_json",
-                    "video_script_json",
-                    "updated_at",
-                ]
-            )
-            try:
-                videos = generate_videos_for_proposal(proposal=proposal)
-                messages.success(
-                    request,
-                    f"{len(videos)} vídeo(s) (9:16 e 1:1) gerados com sucesso usando o roteiro atualizado!",
-                )
-            except Exception as exc:
-                messages.error(
-                    request,
-                    f"Não foi possível gerar os vídeos: {exc}",
-                )
-            return redirect("dashboard:proposal_detail", proposal_id=proposal.pk)
+            return proposal_generate_videos(request, proposal_id=proposal.pk)
 
         elif action == "dry_run":
             _apply_edits_from_post(request, proposal)
@@ -862,6 +937,22 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
     )
     video_scenes_text = "\n".join(str(s) for s in video_scenes_list if s)
 
+    listing_proposals = list(listing.proposals.order_by("created_at", "id"))
+    total_versions = len(listing_proposals)
+    proposal_versions: list[dict[str, Any]] = [
+        {
+            "version_number": idx,
+            "proposal": prop_item,
+            "is_current": prop_item.pk == proposal.pk,
+            "is_latest": idx == total_versions,
+        }
+        for idx, prop_item in enumerate(listing_proposals, start=1)
+    ]
+    seo_checklist = evaluate_proposal_seo_metrics(
+        proposal=proposal,
+        baseline_snapshot=baseline,
+    )
+
     context = {
         **_base_dashboard_context(active_nav="queue"),
         "proposal": proposal,
@@ -881,6 +972,8 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
         "studio_video_assets": studio_video_assets,
         "dry_run_result": dry_run_result,
         "dry_run_json_pretty": dry_run_json_pretty,
+        "proposal_versions": proposal_versions,
+        "seo_checklist": seo_checklist,
     }
     return render(request, "dashboard/proposal_detail.html", context)
 
@@ -1078,6 +1171,19 @@ def prompts_seed_defaults(request: HttpRequest) -> HttpResponse:
 
 
 @dashboard_staff_required
+@require_POST
+def prompts_upgrade_v2(request: HttpRequest) -> HttpResponse:
+    """Promove de forma idempotente os 4 sub-agentes para os prompts calibrados v2 preservando a v1 no histórico."""
+    summary = upgrade_prompts_to_v2()
+    messages.success(
+        request,
+        f"Prompts Calibrados (v2) aplicados com sucesso: {summary['created_v2']} criado(s), "
+        f"{summary['activated_v2']} v2 ativo(s) e {summary['deactivated_older']} versão(ões) anterior(es) preservada(s) no histórico.",
+    )
+    return redirect("dashboard:prompts_list")
+
+
+@dashboard_staff_required
 @require_http_methods(["GET", "POST"])
 def prompt_create_or_edit(
     request: HttpRequest,
@@ -1251,7 +1357,6 @@ def quotas_dashboard(request: HttpRequest) -> HttpResponse:
             }
         )
 
-    # Flags de ambiente estritamente seguras (NUNCA inclui GEMINI_API_KEY, FERNET_KEY ou SECRET_KEY)
     safe_env_config = [
         {
             "key": "MARKETPLACE_WRITE_ENABLED",

@@ -18,8 +18,10 @@ from .views import (
     prompt_toggle_active,
     prompts_list,
     prompts_seed_defaults,
+    prompts_upgrade_v2,
     proposal_detail,
     proposal_generate_images,
+    proposal_generate_videos,
     quotas_dashboard,
 )
 
@@ -44,6 +46,11 @@ urlpatterns = [
         proposal_generate_images,
         name="proposal_generate_images",
     ),
+    path(
+        "proposals/<int:proposal_id>/generate-videos/",
+        proposal_generate_videos,
+        name="proposal_generate_videos",
+    ),
     # Contas & Conexões Zero-Admin (Item 25)
     path("accounts/", accounts_list, name="accounts_list"),
     path("accounts/", accounts_list, name="accounts_stub"),
@@ -63,13 +70,18 @@ urlpatterns = [
         account_run_watcher,
         name="account_run_watcher",
     ),
-    # Prompts & Blocklist Zero-Admin (Item 25)
+    # Prompts & Blocklist Zero-Admin (Itens 25 e 28)
     path("prompts/", prompts_list, name="prompts_list"),
     path("prompts/", prompts_list, name="prompts_stub"),
     path(
         "prompts/seed-defaults/",
         prompts_seed_defaults,
         name="prompts_seed_defaults",
+    ),
+    path(
+        "prompts/upgrade-v2/",
+        prompts_upgrade_v2,
+        name="prompts_upgrade_v2",
     ),
     path("prompts/new/", prompt_create_or_edit, name="prompt_new"),
     path(

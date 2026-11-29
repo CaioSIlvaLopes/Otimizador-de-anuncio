@@ -32,8 +32,12 @@ from apps.media_studio.services.cover_studio import (
 )
 from apps.media_studio.services.video_studio import (
     ASPECT_RATIO_DIMENSIONS,
+    build_ass_subtitles,
     extract_script_segments,
     render_product_video,
+    resolve_motion_style,
+    resolve_tts_rate,
+    resolve_tts_voice,
     synthesize_narration_and_subtitles,
 )
 
@@ -301,8 +305,13 @@ def generate_images_for_proposal(
 def generate_videos_for_proposal(
     proposal: OptimizationProposal,
     formats: tuple[str, ...] = ("9:16", "1:1"),
+    voice: str | None = None,
+    rate: str = "+8%",
+    motion_style: str = "ken_burns",
+    bgm_path: str | Path | None = None,
+    bgm_volume: float = 0.12,
 ) -> list[MediaAsset]:
-    """Gera vídeos MP4 (9:16 e 1:1) a partir das imagens prontas (Capa + 3 Cards) + roteiro TTS."""
+    """Gera vídeos MP4 (9:16 e 1:1) com Ken Burns + xfade, TTS PT-BR (voz/rate), legendas .ass e BGM."""
     ordered_types = [
         MediaAssetType.WHITE_BG_COVER,
         MediaAssetType.INFO_CARD_BENEFITS,
@@ -333,7 +342,10 @@ def generate_videos_for_proposal(
         )
 
     segments = extract_script_segments(proposal)
-    voice = str(getattr(settings, "TTS_VOICE", "pt-BR-FranciscaNeural")).strip()
+    resolved_voice = resolve_tts_voice(voice)
+    resolved_rate = resolve_tts_rate(rate)
+    resolved_motion = resolve_motion_style(motion_style)
+    safe_bgm_vol = max(0.05, min(0.30, float(bgm_volume or 0.12)))
     ext_id = proposal.listing.external_id.lower()
     created_videos: list[MediaAsset] = []
 
@@ -344,11 +356,15 @@ def generate_videos_for_proposal(
 
     with tempfile.TemporaryDirectory() as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
-        audio_path, srt_path, total_duration = synthesize_narration_and_subtitles(
+        audio_path, ass_path, total_duration = synthesize_narration_and_subtitles(
             segments=segments,
             output_dir=tmp_dir,
+            voice=resolved_voice,
+            rate=resolved_rate,
+            aspect_ratio="9:16",
         )
-        has_audio = bool(audio_path is not None and audio_path.exists())
+        has_tts_audio = bool(audio_path is not None and audio_path.exists())
+        has_bgm = bool(bgm_path and Path(bgm_path).exists())
 
         for aspect_ratio in formats:
             if aspect_ratio not in format_to_asset_type:
@@ -358,14 +374,28 @@ def generate_videos_for_proposal(
             ratio_slug = aspect_ratio.replace(":", "_")
             out_mp4 = tmp_dir / f"video_{ratio_slug}.mp4"
 
+            # Gera o arquivo .ass específico da resolução/MarginV do formato atual
+            ratio_ass_path: Path | None = ass_path
+            if ass_path is not None:
+                ratio_ass_path = tmp_dir / f"subs_{ratio_slug}.ass"
+                build_ass_subtitles(
+                    segments=segments,
+                    total_duration=total_duration,
+                    aspect_ratio=aspect_ratio,
+                    output_path=ratio_ass_path,
+                )
+
             render_info = render_product_video(
                 image_paths=image_paths,
                 audio_path=audio_path,
-                subtitle_path=srt_path,
+                subtitle_path=ratio_ass_path,
                 aspect_ratio=aspect_ratio,
                 output_path=out_mp4,
                 total_duration=total_duration,
                 captions=segments,
+                motion_style=resolved_motion,
+                bgm_path=bgm_path,
+                bgm_volume=safe_bgm_vol,
             )
 
             video_bytes = (
@@ -375,18 +405,22 @@ def generate_videos_for_proposal(
             )
 
             metadata: dict[str, Any] = {
-                "engine": "ffmpeg+edge_tts",
+                "engine": "ffmpeg+edge_tts+ass",
                 "aspect_ratio": aspect_ratio,
                 "duration_seconds": render_info.get(
                     "duration_seconds",
                     total_duration,
                 ),
-                "has_audio": has_audio,
-                "voice": voice if has_audio else "fallback_silent_subtitles",
+                "has_audio": has_tts_audio or has_bgm,
+                "voice": resolved_voice if has_tts_audio else "fallback_silent_subtitles",
+                "rate": resolved_rate,
+                "motion_style": resolved_motion,
+                "has_bgm": has_bgm,
+                "bgm_volume": safe_bgm_vol if has_bgm else 0.0,
             }
-            if not has_audio:
+            if not has_tts_audio:
                 metadata["tts_warning"] = (
-                    "Narração TTS indisponível (modo offline); vídeo gerado com legendas sincronizadas."
+                    "Narração TTS indisponível (modo offline); vídeo gerado com legendas .ASS sincronizadas."
                 )
 
             video_asset = _persist_media_asset(

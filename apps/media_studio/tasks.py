@@ -18,8 +18,11 @@ def generate_proposal_images_task(
     proposal_id: int,
     source_image_path: str | None = None,
     use_sample_image: bool = False,
+    card_theme: str = "light",
+    rembg_model: str | None = None,
+    add_contact_shadow: bool = True,
 ) -> dict[str, Any]:
-    """Executa a geração local de capa 1200x1200 e cards informativos na fila queue_media."""
+    """Executa a geração local de capa 1200x1200 e 3 cards informativos na fila queue_media."""
     try:
         proposal = OptimizationProposal.objects.select_related(
             "listing",
@@ -37,6 +40,9 @@ def generate_proposal_images_task(
             proposal=proposal,
             source_image_path=source_image_path,
             use_sample_image=use_sample_image,
+            card_theme=card_theme,
+            rembg_model=rembg_model,
+            add_contact_shadow=add_contact_shadow,
         )
         return {
             "status": "ok",
@@ -64,8 +70,15 @@ def generate_proposal_images_task(
     name="apps.media_studio.tasks.generate_proposal_videos_task",
     queue="queue_media",
 )
-def generate_proposal_videos_task(proposal_id: int) -> dict[str, Any]:
-    """Executa a geração local dos vídeos MP4 (9:16 e 1:1) com FFmpeg + TTS na fila queue_media."""
+def generate_proposal_videos_task(
+    proposal_id: int,
+    voice: str | None = None,
+    rate: str = "+8%",
+    motion_style: str = "ken_burns",
+    bgm_path: str | None = None,
+    bgm_volume: float = 0.12,
+) -> dict[str, Any]:
+    """Executa a geração local dos vídeos MP4 (9:16 e 1:1) com Ken Burns, TTS e .ASS na fila queue_media."""
     try:
         proposal = OptimizationProposal.objects.select_related(
             "listing",
@@ -79,7 +92,14 @@ def generate_proposal_videos_task(proposal_id: int) -> dict[str, Any]:
         }
 
     try:
-        videos = generate_videos_for_proposal(proposal=proposal)
+        videos = generate_videos_for_proposal(
+            proposal=proposal,
+            voice=voice,
+            rate=rate,
+            motion_style=motion_style,
+            bgm_path=bgm_path,
+            bgm_volume=bgm_volume,
+        )
         return {
             "status": "ok",
             "proposal_id": proposal.pk,

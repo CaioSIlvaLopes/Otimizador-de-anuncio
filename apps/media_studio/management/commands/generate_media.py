@@ -1,4 +1,4 @@
-"""Comando CLI para testar geração local de capa 1200x1200, 3 cards HTML (claro/escuro) e vídeos MP4."""
+"""Comando CLI para testar geração local de capa 1200x1200, 3 cards HTML e vídeos MP4 (Ken Burns + .ASS + TTS)."""
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
@@ -12,9 +12,9 @@ from apps.media_studio.services.pipeline import (
 
 
 class Command(BaseCommand):
-    """Gera capa 1200x1200, 3 cards informativos (Playwright) e vídeos MP4 (FFmpeg + TTS) para uma proposta."""
+    """Gera capa 1200x1200, 3 cards informativos (Playwright) e vídeos MP4 (FFmpeg Ken Burns + TTS) para uma proposta."""
 
-    help = "Executa o pipeline local de imagens (com tema/modelo/sombra) e/ou vídeos (9:16 e 1:1)."
+    help = "Executa o pipeline local de imagens (tema/modelo/sombra) e/ou vídeos (voz/ritmo/Ken Burns/BGM)."
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
@@ -67,6 +67,37 @@ class Command(BaseCommand):
             default=False,
             help="Gera apenas os vídeos MP4 9:16 e 1:1 reaproveitando as imagens já prontas da proposta.",
         )
+        parser.add_argument(
+            "--voice",
+            type=str,
+            default=None,
+            help="Voz neural PT-BR (pt-BR-FranciscaNeural, pt-BR-AntonioNeural, pt-BR-ThalitaMultilingualNeural).",
+        )
+        parser.add_argument(
+            "--rate",
+            type=str,
+            default="+8%",
+            help="Velocidade da narração TTS (-5%%, +0%%, +8%%, +15%%).",
+        )
+        parser.add_argument(
+            "--motion",
+            type=str,
+            choices=["ken_burns", "static"],
+            default="ken_burns",
+            help="Estilo de movimento do vídeo: 'ken_burns' (zoom suave + xfade) ou 'static'.",
+        )
+        parser.add_argument(
+            "--bgm",
+            type=str,
+            default=None,
+            help="Caminho local opcional de arquivo MP3/WAV para trilha sonora de fundo.",
+        )
+        parser.add_argument(
+            "--bgm-volume",
+            type=float,
+            default=0.12,
+            help="Volume da trilha sonora de fundo entre 0.05 e 0.30 (padrão: 0.12).",
+        )
 
     def handle(self, *args: Any, **options: Any) -> None:
         proposal_id: int = options["proposal_id"]
@@ -77,6 +108,11 @@ class Command(BaseCommand):
         no_shadow: bool = bool(options.get("no_shadow"))
         include_videos: bool = bool(options.get("include_videos"))
         videos_only: bool = bool(options.get("videos_only"))
+        voice: str | None = options.get("voice")
+        rate: str = options.get("rate") or "+8%"
+        motion_style: str = options.get("motion") or "ken_burns"
+        bgm_path: str | None = options.get("bgm")
+        bgm_volume: float = float(options.get("bgm_volume") or 0.12)
 
         try:
             proposal = OptimizationProposal.objects.select_related(
@@ -110,7 +146,14 @@ class Command(BaseCommand):
                 generated_assets.extend(img_assets)
 
             if include_videos or videos_only:
-                vid_assets = generate_videos_for_proposal(proposal=proposal)
+                vid_assets = generate_videos_for_proposal(
+                    proposal=proposal,
+                    voice=voice,
+                    rate=rate,
+                    motion_style=motion_style,
+                    bgm_path=bgm_path,
+                    bgm_volume=bgm_volume,
+                )
                 generated_assets.extend(vid_assets)
         except Exception as exc:
             raise CommandError(f"Falha ao gerar mídia: {exc}") from exc
@@ -126,7 +169,10 @@ class Command(BaseCommand):
             meta = asset.metadata_json or {}
             extra_info = ""
             if "duration_seconds" in meta:
-                extra_info = f" | duração={meta['duration_seconds']}s | áudio={meta.get('has_audio')}"
+                extra_info = (
+                    f" | duração={meta['duration_seconds']}s | voz={meta.get('voice')} "
+                    f"({meta.get('rate')}) | motion={meta.get('motion_style')} | bgm={meta.get('has_bgm')}"
+                )
             elif "card_theme" in meta:
                 extra_info = (
                     f" | tema={meta['card_theme']} | rembg={meta.get('rembg_model')} | "

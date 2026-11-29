@@ -1,12 +1,62 @@
 /**
- * Script do Painel Operacional Zero-Terminal
+ * Script do Painel Operacional Zero-Terminal (Item 29 — Tactile UI & Dual Theme MP072)
+ * - Toggle de Tema Dark (Abyssal #1B2632) / Light (Palladian #EEE9DF) com persistência em localStorage
  * - Toggle da Sidebar responsiva no mobile
  * - Contador em tempo real de caracteres do título (limite de 60 caracteres no Mercado Livre)
  * - Confirmação de ações críticas (Rejeitar, Rollback, Publicar)
  * - Feedback visual de carregamento ("Processando...") bloqueando cliques duplicados
- * - Toggle de visualização do painel Dry-Run JSON
+ * - Toggle de visualização do painel Dry-Run JSON e seções inline
  */
 document.addEventListener("DOMContentLoaded", function () {
+  // 0. Dual Theme Toggle (Dark Abyssal <-> Light Palladian)
+  const THEME_STORAGE_KEY = "otimizador-theme";
+  const themeToggleButtons = document.querySelectorAll("[data-theme-toggle]");
+
+  function getActiveTheme() {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") {
+      return saved;
+    }
+    return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  }
+
+  function applyTheme(theme) {
+    const normalized = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", normalized);
+    localStorage.setItem(THEME_STORAGE_KEY, normalized);
+
+    themeToggleButtons.forEach(function (btn) {
+      const labelEl = btn.querySelector("[data-theme-label]");
+      const iconEl = btn.querySelector("[data-theme-icon]");
+      if (normalized === "light") {
+        if (labelEl) {
+          labelEl.textContent = "Tema: Claro (Palladian)";
+        }
+        if (iconEl) {
+          iconEl.textContent = "☀";
+        }
+        btn.setAttribute("title", "Alternar para Modo Escuro (Abyssal)");
+      } else {
+        if (labelEl) {
+          labelEl.textContent = "Tema: Escuro (Abyssal)";
+        }
+        if (iconEl) {
+          iconEl.textContent = "☾";
+        }
+        btn.setAttribute("title", "Alternar para Modo Claro (Palladian)");
+      }
+    });
+  }
+
+  applyTheme(getActiveTheme());
+
+  themeToggleButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const current = getActiveTheme();
+      applyTheme(current === "dark" ? "light" : "dark");
+    });
+  });
+
   // 1. Toggle da Sidebar no mobile
   const sidebarToggle = document.getElementById("id-sidebar-toggle");
   const sidebarBody = document.getElementById("id-sidebar-body");

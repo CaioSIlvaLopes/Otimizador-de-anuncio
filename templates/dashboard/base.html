@@ -1,16 +1,23 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-br" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Painel Operacional — Catalog Engine{% endblock %}</title>
+  <script>
+    (function () {
+      var t = localStorage.getItem("otimizador-theme") || "dark";
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
   <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}">
 </head>
 <body class="dashboard-page">
   {% if not marketplace_write_enabled %}
   <div class="safety-banner safety-banner--readonly" role="status">
     <div class="safety-banner__title">
+      <span class="safety-banner__dot" aria-hidden="true"></span>
       <span>[TRAVA DE SEGURANÇA] Modo Somente Leitura Ativo — Escrita em Marketplaces Bloqueada (MARKETPLACE_WRITE_ENABLED=False)</span>
     </div>
     <span>Operação 100% Web liberada para Catálogo, IA, Estúdio de Mídia e Simulações Dry-Run.</span>
@@ -18,6 +25,7 @@
   {% else %}
   <div class="safety-banner safety-banner--writable" role="status">
     <div class="safety-banner__title">
+      <span class="safety-banner__dot" aria-hidden="true"></span>
       <span>Modo de Publicação Ativo (MARKETPLACE_WRITE_ENABLED=True) — Proteção de Whitelist WeDrop Habilitada</span>
     </div>
     <span>SKU, Preço, Estoque e Variações continuam estritamente bloqueados.</span>
@@ -25,12 +33,12 @@
   {% endif %}
 
   <div class="app-shell">
-    <!-- SIDEBAR GLOBAL FIXA / RESPONSIVA -->
-    <aside id="id-sidebar" class="sidebar" aria-label="Navegação Principal">
+    <!-- SIDEBAR GLOBAL FIXA / RESPONSIVA (SURFACE LEVEL 2) -->
+    <aside id="id-sidebar" class="sidebar surface--level-2" aria-label="Navegação Principal">
       <div class="sidebar__brand-header">
         <a href="{% url 'dashboard:queue' %}" class="sidebar__brand">
           Catalog Engine
-          <span class="sidebar__brand-badge">Zero-Terminal</span>
+          <span class="sidebar__brand-badge">MP072</span>
         </a>
         <button
           type="button"
@@ -49,7 +57,7 @@
             class="sidebar__link {% if active_nav == 'queue' %}sidebar__link--active{% endif %}"
           >
             <span>Fila de Revisão</span>
-            <span class="badge {% if sidebar_pending_count > 0 %}badge--orange{% else %}badge--blue{% endif %}">
+            <span class="chip {% if sidebar_pending_count > 0 %}chip--warning{% else %}chip--selected{% endif %}">
               {{ sidebar_pending_count }}
             </span>
           </a>
@@ -84,15 +92,25 @@
         </nav>
 
         <div class="sidebar__footer">
+          <button
+            type="button"
+            class="theme-toggle"
+            data-theme-toggle
+            aria-label="Alternar entre Modo Escuro Abyssal e Modo Claro Palladian"
+          >
+            <span data-theme-label>Tema: Escuro (Abyssal)</span>
+            <span class="theme-toggle__indicator" data-theme-icon>☾</span>
+          </button>
+
           <div class="sidebar__user-info">
             <span class="sidebar__user-label">Operador Logado</span>
             <strong class="sidebar__user-name">{{ request.user.username|default:"staff" }}</strong>
           </div>
           <div class="sidebar__mode-badge">
             {% if marketplace_write_enabled %}
-            <span class="badge badge--blue">Escrita: Ativa</span>
+            <span class="chip chip--selected">Escrita: Ativa</span>
             {% else %}
-            <span class="badge badge--orange">Somente Leitura</span>
+            <span class="chip chip--warning">Somente Leitura</span>
             {% endif %}
           </div>
           <form method="post" action="{% url 'dashboard:logout' %}">

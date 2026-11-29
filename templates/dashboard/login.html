@@ -1,17 +1,35 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-br" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Login — Catalog Engine (Watcher + Patch)</title>
+  <script>
+    (function () {
+      var t = localStorage.getItem("otimizador-theme") || "dark";
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
   <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}">
 </head>
 <body class="dashboard-page">
   <div class="auth-wrapper">
-    <section class="auth-card" aria-label="Acesso ao Painel Operacional">
+    <div class="auth-topbar">
+      <button
+        type="button"
+        class="theme-toggle theme-toggle--floating"
+        data-theme-toggle
+        aria-label="Alternar entre Modo Escuro Abyssal e Modo Claro Palladian"
+      >
+        <span data-theme-label>Tema: Escuro (Abyssal)</span>
+        <span class="theme-toggle__indicator" data-theme-icon>☾</span>
+      </button>
+    </div>
+
+    <section class="auth-card surface--level-4" aria-label="Acesso ao Painel Operacional">
       <div class="auth-card__header">
-        <span class="badge badge--blue">Watcher + Patch</span>
+        <span class="chip chip--selected">Watcher + Patch • MP072</span>
         <h1 class="auth-card__title">Catalog Engine</h1>
         <p class="auth-card__subtitle">
           Painel Operacional Zero-Terminal — Entre com sua conta de operador (staff)
@@ -19,8 +37,9 @@
       </div>
 
       {% if error_message %}
-      <div class="flash-list__item flash-list__item--warning" style="margin-bottom: 1rem;">
-        {{ error_message }}
+      <div class="alert-bar alert-bar--critical" style="margin-bottom: 1.15rem;" role="alert">
+        <span class="alert-bar__icon" aria-hidden="true">!</span>
+        <span>{{ error_message }}</span>
       </div>
       {% endif %}
 
@@ -36,7 +55,7 @@
             type="text"
             id="id-username"
             name="username"
-            class="form-control"
+            class="input form-control"
             placeholder="Ex: admin"
             required
             autofocus
@@ -51,7 +70,7 @@
             type="password"
             id="id-password"
             name="password"
-            class="form-control"
+            class="input form-control"
             placeholder="••••••••"
             required
           >
@@ -60,7 +79,7 @@
         <button
           type="submit"
           class="btn btn--primary"
-          style="width: 100%; margin-top: 0.5rem;"
+          style="width: 100%; margin-top: 0.65rem;"
           data-loading-text="Autenticando..."
         >
           Entrar no Painel

@@ -49,7 +49,84 @@
       Status: {{ proposal.get_status_display }}
     </span>
   </div>
+
+  {% if proposal_versions|length > 1 %}
+  <div class="version-bar" aria-label="Versões desta Proposta">
+    <span class="version-bar__label">Versões desta Proposta:</span>
+    <div class="version-bar__list tabs-pill">
+      {% for ver in proposal_versions %}
+      <a
+        href="{% url 'dashboard:proposal_detail' ver.proposal.pk %}"
+        class="version-bar__pill tabs-pill__item {% if ver.is_current %}version-bar__pill--active tabs-pill__item--active{% endif %}"
+      >
+        #{{ ver.proposal.pk }} (v{{ ver.version_number }}) — Nota {{ ver.proposal.confidence_score }}{% if ver.is_latest %} [Atual]{% endif %}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
 </section>
+
+<nav class="tabs-underline" aria-label="Seções da Revisão">
+  <a href="#sec-copy-seo" class="tabs-underline__item tabs-underline__item--active">Antes vs Depois (Copy &amp; SEO)</a>
+  <a href="#sec-attributes" class="tabs-underline__item">Ficha Técnica</a>
+  <a href="#sec-media-studio" class="tabs-underline__item">Estúdio de Mídia (1200x1200 &amp; Vídeos)</a>
+  <a href="#sec-actions" class="tabs-underline__item">Dry-Run &amp; Rollback</a>
+</nav>
+
+{% if seo_checklist %}
+<section class="seo-checklist" aria-label="Checklist SEO e Qualidade">
+  <div class="seo-checklist__header">
+    <h2 class="seo-checklist__title">Checklist SEO &amp; Qualidade (Item 28 — Calibragem Anti-Clichê &amp; Fatos Reais)</h2>
+    <span class="badge badge--blue">{{ seo_checklist.attributes_count }} atributo(s) preenchido(s)</span>
+  </div>
+  <div class="seo-checklist__grid">
+    <div class="seo-checklist__item {% if seo_checklist.title_is_ideal %}seo-checklist__item--ok{% else %}seo-checklist__item--warn{% endif %}">
+      <span class="seo-checklist__item-label">Título Ideal (45–60 chars)</span>
+      <div class="seo-checklist__item-status">
+        {% if seo_checklist.title_is_ideal %}
+        <span class="badge badge--blue">OK — {{ seo_checklist.title_length }}/{{ seo_checklist.title_max_length }} chars</span>
+        {% else %}
+        <span class="badge badge--orange">Atenção — {{ seo_checklist.title_length }}/{{ seo_checklist.title_max_length }} chars{% if seo_checklist.title_is_all_caps %} (ALL CAPS){% endif %}</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="seo-checklist__item {% if seo_checklist.has_zero_cliches %}seo-checklist__item--ok{% else %}seo-checklist__item--warn{% endif %}">
+      <span class="seo-checklist__item-label">Zero Clichês de IA</span>
+      <div class="seo-checklist__item-status">
+        {% if seo_checklist.has_zero_cliches %}
+        <span class="badge badge--blue">OK — Copy direta sem clichês</span>
+        {% else %}
+        <span class="badge badge--orange">{{ seo_checklist.cliches_found|length }} clichê(s) detectado(s)</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="seo-checklist__item {% if seo_checklist.has_zero_unverified_claims %}seo-checklist__item--ok{% else %}seo-checklist__item--warn{% endif %}">
+      <span class="seo-checklist__item-label">Zero Afirmações Técnicas Não Comprovadas</span>
+      <div class="seo-checklist__item-status">
+        {% if seo_checklist.has_zero_unverified_claims %}
+        <span class="badge badge--blue">OK — 100% comprovado na fonte</span>
+        {% else %}
+        <span class="badge badge--orange">Risco técnico ({{ seo_checklist.unverified_claims|join:", "|default:"ver alertas" }})</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="seo-checklist__item {% if seo_checklist.highlights_all_ok %}seo-checklist__item--ok{% else %}seo-checklist__item--warn{% endif %}">
+      <span class="seo-checklist__item-label">Destaques Prontos p/ Card (&le; {{ seo_checklist.highlight_max_chars }} chars)</span>
+      <div class="seo-checklist__item-status">
+        {% if seo_checklist.highlights_all_ok %}
+        <span class="badge badge--blue">OK — {{ seo_checklist.highlights_within_limit_count }}/{{ seo_checklist.highlights_total }} curtos</span>
+        {% else %}
+        <span class="badge badge--orange">{{ seo_checklist.highlights_within_limit_count }}/{{ seo_checklist.highlights_total }} dentro do limite</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endif %}
 
 {% if proposal.auditor_warnings %}
 <section class="auditor-box" aria-label="Alertas do Auditor">
@@ -63,9 +140,9 @@
 {% endif %}
 
 {% if dry_run_result %}
-<section id="id-dryrun-panel" class="dryrun-panel" aria-label="Resultado da Simulação / Patch">
+<section id="id-dryrun-panel" class="dryrun-panel surface--level-4" aria-label="Resultado da Simulação / Patch">
   <div class="diff-field__header">
-    <strong style="color: #3b82f6;">
+    <strong style="color: var(--mp-burning-flame);">
       {% if dry_run_result.dry_run %}
       Simulação Dry-Run (Payload Sanitizado pela Whitelist WeDrop + Media Plan)
       {% else %}
@@ -75,7 +152,7 @@
     <button type="button" id="id-toggle-dryrun" class="btn btn--outline-blue">Ocultar / Exibir JSON</button>
   </div>
   {% if dry_run_result.preflight_warnings %}
-  <ul class="auditor-box__list" style="color: #f97316; margin-top: 0.5rem;">
+  <ul class="auditor-box__list" style="color: var(--mp-burning-flame); margin-top: 0.5rem;">
     {% for pwarn in dry_run_result.preflight_warnings %}
     <li>{{ pwarn }}</li>
     {% endfor %}
@@ -88,9 +165,9 @@
 <form method="post" enctype="multipart/form-data">
   {% csrf_token %}
 
-  <div class="diff-grid">
-    <!-- COLUNA ESQUERDA: SNAPSHOT ORIGINAL IMUTÁVEL -->
-    <section class="diff-column" aria-label="Estado Original Imutável">
+  <div id="sec-copy-seo" class="diff-grid">
+    <!-- COLUNA ESQUERDA: SNAPSHOT ORIGINAL IMUTÁVEL (SURFACE LEVEL 1) -->
+    <section class="diff-column surface--level-1" aria-label="Estado Original Imutável">
       <h2 class="diff-column__heading">
         <span>Antes — Snapshot Original Imutável (#{{ baseline.pk }})</span>
         <span class="badge badge--blue">Somente Leitura</span>
@@ -140,8 +217,8 @@
       {% endif %}
     </section>
 
-    <!-- COLUNA DIREITA: PROPOSTA DA IA (EDITÁVEL) -->
-    <section class="diff-column diff-column--proposal" aria-label="Proposta da IA Editável">
+    <!-- COLUNA DIREITA: PROPOSTA DA IA (EDITÁVEL — SURFACE LEVEL 3) -->
+    <section class="diff-column diff-column--proposal surface--level-3" aria-label="Proposta da IA Editável">
       <h2 class="diff-column__heading">
         <span>Depois — Proposta Otimizada (Editável)</span>
         <span class="badge badge--blue">Whitelist Ativa</span>
@@ -181,7 +258,7 @@
         >{{ proposal.proposed_description }}</textarea>
       </div>
 
-      <div class="diff-field">
+      <div id="sec-attributes" class="diff-field">
         <div class="diff-field__header">
           <span class="diff-field__label">Ficha Técnica Proposta (Sem SELLER_SKU)</span>
         </div>
@@ -272,7 +349,7 @@
   </div>
 
   <!-- SEÇÃO ESTÚDIO DE MÍDIA INTERATIVO (UPLOAD DE FOTO + CAPA 1200x1200 + 3 CARDS + VÍDEOS 9:16 e 1:1) -->
-  <section class="media-studio" aria-label="Estúdio de Mídia">
+  <section id="sec-media-studio" class="media-studio surface--level-2" aria-label="Estúdio de Mídia">
     <div class="media-studio__header">
       <div>
         <h2 class="media-studio__title">Estúdio de Mídia Local — Capa Fundo Branco, 3 Cards HTML &amp; Vídeos Curto (9:16 e 1:1)</h2>
@@ -348,14 +425,67 @@
         >
           Gerar / Regenerar Capa e Cards (1200x1200)
         </button>
+      </div>
+    </div>
 
+    <!-- CONTROLES DE ACABAMENTO DOS VÍDEOS (ITEM 27: VOZ, RITMO, KEN BURNS, TRILHA BGM) -->
+    <div class="media-studio__controls">
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-tts-voice">Voz PT-BR (edge-tts Neural)</label>
+        <select id="id-tts-voice" name="voice" class="filter-bar__select">
+          <option value="pt-BR-FranciscaNeural">Francisca — Feminina (Padrão)</option>
+          <option value="pt-BR-AntonioNeural">Antônio — Masculina</option>
+          <option value="pt-BR-ThalitaMultilingualNeural">Thalita — Feminina Dinâmica</option>
+        </select>
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-tts-rate">Ritmo da Narração</label>
+        <select id="id-tts-rate" name="rate" class="filter-bar__select">
+          <option value="-5%">-5% (Pausado)</option>
+          <option value="+0%">+0% (Normal)</option>
+          <option value="+8%" selected>+8% (Dinâmico — Padrão)</option>
+          <option value="+15%">+15% (Rápido)</option>
+        </select>
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-motion-style">Animação &amp; Transições</label>
+        <select id="id-motion-style" name="motion_style" class="filter-bar__select">
+          <option value="ken_burns" selected>Ken Burns (Zoom Suave) + Crossfade</option>
+          <option value="static">Corte Direto Rápido (Baixa CPU)</option>
+        </select>
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-bgm-file">Trilha Sonora de Fundo (MP3/WAV opcional)</label>
+        <input
+          type="file"
+          id="id-bgm-file"
+          name="bgm_file"
+          accept="audio/*"
+          class="form-control"
+        >
+      </div>
+
+      <div class="media-studio__upload-box">
+        <label class="diff-field__label" for="id-bgm-volume">Volume da Trilha</label>
+        <select id="id-bgm-volume" name="bgm_volume" class="filter-bar__select">
+          <option value="0.10">10% (Sutil)</option>
+          <option value="0.12" selected>12% (Padrão Recomendado)</option>
+          <option value="0.18">18% (Presente)</option>
+        </select>
+      </div>
+
+      <div class="action-bar__group">
         <button
           type="submit"
           name="action"
           value="generate_videos"
-          class="btn btn--outline-blue"
+          formaction="{% url 'dashboard:proposal_generate_videos' proposal.pk %}"
+          class="btn btn--primary"
           formnovalidate
-          data-loading-text="Renderizando Vídeos (FFmpeg + TTS)..."
+          data-loading-text="Renderizando Vídeos (Ken Burns + ASS + TTS)..."
         >
           Gerar / Regenerar Vídeos (9:16 e 1:1)
         </button>
@@ -429,6 +559,13 @@
             {{ vid_asset.metadata_json.duration_seconds|default:"-" }}s
           </span>
         </div>
+        {% if vid_asset.metadata_json %}
+        <div class="kpi-card__sub">
+          Voz: {{ vid_asset.metadata_json.voice|default:"-" }} ({{ vid_asset.metadata_json.rate|default:"+8%" }}) |
+          Movimento: {{ vid_asset.metadata_json.motion_style|default:"ken_burns" }} |
+          BGM: {% if vid_asset.metadata_json.has_bgm %}Sim ({{ vid_asset.metadata_json.bgm_volume }}){% else %}Não{% endif %}
+        </div>
+        {% endif %}
         <div class="media-studio__actions">
           <a href="{{ vid_asset.file.url }}" target="_blank" class="btn btn--outline-blue">
             Abrir MP4
@@ -443,8 +580,8 @@
     {% endif %}
   </section>
 
-  <!-- BARRA DE AÇÕES -->
-  <section class="action-bar" aria-label="Ações de Revisão e Publicação">
+  <!-- BARRA DE AÇÕES (SURFACE LEVEL 4) -->
+  <section id="sec-actions" class="action-bar surface--level-4" aria-label="Ações de Revisão e Publicação">
     <div class="action-bar__group">
       <button
         type="submit"

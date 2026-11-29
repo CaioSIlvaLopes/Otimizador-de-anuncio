@@ -19,18 +19,40 @@
   </div>
 </section>
 
-<section class="filter-bar" aria-label="Busca e Filtros de Catálogo">
+<section class="filter-bar surface--level-2" aria-label="Busca e Filtros de Catálogo">
+  <div style="margin-bottom: 0.9rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65rem;">
+    <span class="filter-bar__label">Filtro Rápido por Status no Motor:</span>
+    <nav class="tabs-pill" aria-label="Abas de Status do Catálogo">
+      <a
+        href="{% url 'dashboard:catalog_list' %}{% if search_query or selected_account %}?q={{ search_query }}&amp;account={{ selected_account }}{% endif %}"
+        class="tabs-pill__item {% if not selected_status %}tabs-pill__item--active{% endif %}"
+      >
+        Todos
+      </a>
+      {% for code, label in status_choices %}
+      <a
+        href="{% url 'dashboard:catalog_list' %}?status={{ code }}{% if search_query %}&amp;q={{ search_query }}{% endif %}{% if selected_account %}&amp;account={{ selected_account }}{% endif %}"
+        class="tabs-pill__item {% if selected_status == code %}tabs-pill__item--active{% endif %}"
+      >
+        {{ label }}
+      </a>
+      {% endfor %}
+    </nav>
+  </div>
   <form method="get" class="filter-bar__form">
     <div class="filter-bar__group">
       <label class="filter-bar__label" for="id-catalog-q">Buscar (Título, ID Externo ou SKU WeDrop)</label>
-      <input
-        type="text"
-        id="id-catalog-q"
-        name="q"
-        value="{{ search_query }}"
-        placeholder="Ex: MLB9000000001, WD-PROC-250 ou Marmiteira..."
-        class="form-control"
-      >
+      <div class="search-pill">
+        <input
+          type="text"
+          id="id-catalog-q"
+          name="q"
+          value="{{ search_query }}"
+          placeholder="Ex: MLB9000000001, WD-PROC-250 ou Marmiteira..."
+          class="search-pill__input"
+        >
+        <span class="search-pill__icon" aria-hidden="true">&#8981;</span>
+      </div>
     </div>
 
     <div class="filter-bar__group">

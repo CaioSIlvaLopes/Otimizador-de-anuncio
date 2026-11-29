@@ -86,9 +86,11 @@ O processamento é estritamente isolado em **duas filas** para que tarefas pesad
 
 ---
 
-## 7. Diretrizes de Interface (Painel Web)
-* **Tema:** Dark Mode focado em produtividade e leitura rápida (comparação lado a lado "Antes vs Depois").
-* **Paleta Estrita:** Tipografia branca sobre fundos escuros neutros, usando **Azul (`#3b82f6`)** para ações primárias/navegação e **Laranja (`#f97316`)** para alertas, destaques e avisos do Auditor. **Não utilizar roxo ou verde** no design system.
+## 7. Diretrizes de Interface (Painel Web — Tactile UI / Soft 3D & Paleta MP072)
+* **Linguagem Visual:** Tactile UI / Soft 3D com 5 níveis de elevação (`.surface--level-1` a `.surface--level-5`), botões pílula com relevo e afundamento físico (`:active`), inputs afundados (`inset`), trilhos de abas segmentadas (`.tabs-pill`) e micro-grade técnica de fundo (`24px x 24px`).
+* **Dual Theme (Paleta Oficial MP072 — Sem Verde ou Roxo):**
+  * **Dark Mode Padrão (`[data-theme="dark"]` — Abyssal Tactile):** Fundo `#1B2632` (Abyssal Anchorfish Blue), superfícies `#233040` e `#2C3B4D` (Blue Fantastic), texto `#EEE9DF` (Palladian) e `#C9C1B1` (Oatmeal), ação primária/foco `#FFB162` (Burning Flame) e alertas críticos `#A35139` (Truffle Trouble).
+  * **Light Mode (`[data-theme="light"]` — Palladian Clay/Porcelain):** Fundo `#EEE9DF` (Palladian), superfícies `#F7F4EE`, cavidades `#E3DDD1`/`#C9C1B1` (Oatmeal), texto `#1B2632` (Abyssal), ação primária `#2C3B4D` (Blue Fantastic) com acento `#FFB162` (Burning Flame) e alertas `#A35139` (Truffle Trouble).
 
 ---
 
@@ -102,7 +104,7 @@ O processamento é estritamente isolado em **duas filas** para que tarefas pesad
 ---
 
 ## 9. Status Atual de Execução (Sincronizado com `ROADMAP.md`)
-* **Progresso:** **20 de 28 itens concluídos (~71%)** — Fases 0 (exceto Item 3 externo), 1, 2, 3 (exceto Item 14 que depende do Item 3), 4 completa (Itens 15 a 19) e Itens 24, 25 e 26 concluídos.
-* **Testes Automatizados:** **59 testes passando** (`python manage.py test`).
+* **Progresso:** **23 de 33 itens concluídos (~70%)** — Fases 0 (exceto Item 3 externo), 1, 2, 3 (exceto Item 14 que depende do Item 3), 4 completa (Itens 15 a 19) e Itens 24 a 29 concluídos (próximos: Itens 30 a 33).
+* **Testes Automatizados:** **67 testes passando** (`python manage.py test`).
 * **Trava Global:** `MARKETPLACE_WRITE_ENABLED=False` ativa por padrão.
-* **Próxima Etapa:** Acabamento dos Vídeos com Ken Burns e legendas `.ass` (Item 27) e calibragem dos Sub-Agentes de IA (Item 28).
+* **Próxima Etapa:** Itens 30 a 33 (Exportação `.ZIP` + Autosuggest ML + Vitrine, Produtividade em Lote, Estúdio de Mídia v2 e Governança Pós-Patch).
