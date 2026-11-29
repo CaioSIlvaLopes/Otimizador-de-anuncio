@@ -136,6 +136,7 @@
   <a href="#sec-media-studio" class="tabs-underline__item">Estúdio de Mídia (1200x1200 &amp; Vídeos)</a>
   <a href="#sec-storefront-simulator" class="tabs-underline__item">Simulador de Vitrine</a>
   <a href="#sec-actions" class="tabs-underline__item">Dry-Run &amp; Rollback</a>
+  <a href="#sec-audit-timeline" class="tabs-underline__item">Timeline &amp; Guardião</a>
 </nav>
 
 {% if seo_checklist %}
@@ -1171,6 +1172,134 @@
     </div>
   </section>
 </form>
+
+<!-- SEÇÃO TIMELINE DE AUDITORIA & GUARDIÃO WEDROP PÓS-PATCH (ITEM 33 — PALETA MP072) -->
+<section id="sec-audit-timeline" class="audit-section surface--level-2" aria-label="Timeline e Guardião WeDrop">
+  <div class="audit-section__header">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;">
+      <div>
+        <h2 class="audit-section__title">
+          Timeline de Auditoria &amp; Guardião WeDrop Pós-Patch (1h / 24h)
+        </h2>
+        <div class="kpi-card__sub">
+          Histórico cronológico completo de eventos do anúncio {{ listing.external_id }} e monitoramento automático da integridade do vínculo WeDrop.
+        </div>
+      </div>
+      <form method="post" action="{% url 'dashboard:proposal_wedrop_check' proposal.pk %}" style="display: inline;">
+        {% csrf_token %}
+        <button
+          type="submit"
+          class="btn btn--primary"
+          data-loading-text="Verificando Vínculo WeDrop..."
+        >
+          Verificar Integridade WeDrop Agora
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- CARD DO GUARDIÃO WEDROP PÓS-PATCH -->
+  <div
+    class="wedrop-guardian {% if latest_wedrop_check and latest_wedrop_check.status == 'DRIFT_DETECTED' %}wedrop-guardian--alert{% elif latest_wedrop_check and latest_wedrop_check.status == 'OK' %}wedrop-guardian--ok{% endif %}"
+    aria-label="Status do Guardião WeDrop"
+  >
+    <div class="wedrop-guardian__header">
+      <div>
+        <h3 class="wedrop-guardian__title">Guardião WeDrop Pós-Patch — SKU {{ listing.sku_readonly|default:"N/A" }}</h3>
+        <div class="kpi-card__sub">
+          Garante que <code>SELLER_SKU</code>, <code>seller_custom_field</code>, estrutura de variações, preço e estoque continuam íntegros após o patch.
+        </div>
+      </div>
+      <div>
+        {% if latest_wedrop_check %}
+          {% if latest_wedrop_check.status == 'OK' %}
+          <span class="chip chip--selected">
+            Vínculo Íntegro ({{ latest_wedrop_check.get_checkpoint_display }} • {{ latest_wedrop_check.checked_at|date:"d/m/Y H:i:s" }})
+          </span>
+          {% elif latest_wedrop_check.status == 'DRIFT_DETECTED' %}
+          <span class="chip chip--warning">
+            Divergência Crítica Detectada ({{ latest_wedrop_check.get_checkpoint_display }})
+          </span>
+          {% else %}
+          <span class="chip chip--warning">
+            {{ latest_wedrop_check.get_status_display }} ({{ latest_wedrop_check.checked_at|date:"d/m/Y H:i:s" }})
+          </span>
+          {% endif %}
+        {% else %}
+          <span class="chip chip--filter">
+            Aguardando 1ª Verificação (agendada automaticamente 1h e 24h após o patch)
+          </span>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if latest_wedrop_check %}
+    <div class="diff-field__readonly-box" style="margin-bottom: 0.75rem;">
+      <strong>Último Diagnóstico ({{ latest_wedrop_check.get_checkpoint_display }}):</strong>
+      {{ latest_wedrop_check.notes }}
+    </div>
+    {% endif %}
+
+    {% if wedrop_checks %}
+    <div class="attr-list">
+      {% for wcheck in wedrop_checks|slice:":5" %}
+      <div class="attr-row">
+        <div>
+          <span class="attr-row__name">
+            [{{ wcheck.get_checkpoint_display }}] {{ wcheck.checked_at|date:"d/m/Y H:i:s" }}
+          </span>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;">
+          <span>{{ wcheck.notes }}</span>
+          <span class="badge {% if wcheck.status == 'OK' %}badge--blue{% else %}badge--orange{% endif %}">
+            {{ wcheck.get_status_display }}
+          </span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- LINHA DO TEMPO CRONOLÓGICA (AuditEvent) -->
+  <div class="diff-field__header" style="margin-bottom: 0.75rem;">
+    <span class="diff-field__label">Linha do Tempo de Auditoria ({{ audit_events|length }} evento(s))</span>
+  </div>
+
+  {% if audit_events %}
+  <div class="audit-timeline">
+    {% for ev in audit_events %}
+    <article
+      class="audit-timeline__item {% if ev.severity == 'critical' or ev.severity == 'warning' or ev.event_type == 'REJECTED' or ev.event_type == 'ROLLBACK' or ev.event_type == 'WINDOW_DEFERRED' or ev.event_type == 'WEDROP_CHECK_ALERT' %}audit-timeline__item--alert{% elif ev.event_type == 'OPTIMIZED' or ev.event_type == 'APPROVED' or ev.event_type == 'PUBLISHED' or ev.event_type == 'WEDROP_CHECK_OK' or ev.event_type == 'MEDIA_GENERATED' or ev.event_type == 'VIDEO_GENERATED' %}audit-timeline__item--positive{% else %}audit-timeline__item--neutral{% endif %}"
+    >
+      <span
+        class="audit-timeline__dot {% if ev.severity == 'critical' or ev.severity == 'warning' or ev.event_type == 'REJECTED' or ev.event_type == 'ROLLBACK' or ev.event_type == 'WINDOW_DEFERRED' or ev.event_type == 'WEDROP_CHECK_ALERT' %}audit-timeline__dot--alert{% elif ev.event_type == 'OPTIMIZED' or ev.event_type == 'APPROVED' or ev.event_type == 'PUBLISHED' or ev.event_type == 'WEDROP_CHECK_OK' or ev.event_type == 'MEDIA_GENERATED' or ev.event_type == 'VIDEO_GENERATED' %}audit-timeline__dot--positive{% else %}audit-timeline__dot--neutral{% endif %}"
+        aria-hidden="true"
+      ></span>
+      <div class="audit-timeline__top">
+        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+          <span class="badge {% if ev.severity == 'critical' or ev.severity == 'warning' %}badge--orange{% else %}badge--blue{% endif %}">
+            {{ ev.get_event_type_display }}
+          </span>
+          {% if ev.proposal_id %}
+          <span class="chip chip--filter">Proposta #{{ ev.proposal_id }}</span>
+          {% endif %}
+        </div>
+        <span class="kpi-card__sub">
+          {{ ev.created_at|date:"d/m/Y H:i:s" }} •
+          Operador: <strong>{% if ev.actor %}{{ ev.actor.username }}{% else %}Sistema / Motor{% endif %}</strong>
+        </span>
+      </div>
+      <div class="audit-timeline__summary">{{ ev.summary }}</div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="diff-field__readonly-box">
+    Nenhum evento de auditoria registrado ainda para este anúncio.
+  </div>
+  {% endif %}
+</section>
 
 <!-- MODAL TÁTIL DE ATALHOS DE TECLADO (ITEM 31 — SURFACE LEVEL 5) -->
 <div

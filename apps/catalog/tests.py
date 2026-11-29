@@ -593,3 +593,210 @@ class CatalogWatcherAndSnapshotTests(TestCase):
         baseline = created.snapshots.filter(is_baseline=True).first()
         self.assertIsNotNone(baseline)
         self.assertIn("local_source_image_path", baseline.raw_item_json)
+
+    def test_publish_window_methods_normal_and_overnight_and_task_deferral(
+        self,
+    ) -> None:
+        """Item 33: valida is_within_publish_window (diurna e noturna), next_publish_window_start e adiamento em publish_proposal_task."""
+        from datetime import datetime
+        from django.utils import timezone
+        from apps.catalog.tasks import publish_proposal_task
+        from apps.governance.models import AuditEvent, AuditEventTypeChoices
+
+        # 1. Janela desativada -> sempre True
+        self.account.publish_window_enabled = False
+        self.account.publish_window_start_hour = 8
+        self.account.publish_window_end_hour = 21
+        self.account.save()
+
+        dt_3am = timezone.make_aware(datetime(2026, 5, 10, 3, 15, 0))
+        dt_10am = timezone.make_aware(datetime(2026, 5, 10, 10, 30, 0))
+        dt_22pm = timezone.make_aware(datetime(2026, 5, 10, 22, 45, 0))
+        self.assertTrue(self.account.is_within_publish_window(now=dt_3am))
+
+        # 2. Janela diurna normal (08h às 21h)
+        self.account.publish_window_enabled = True
+        self.account.save()
+        self.assertFalse(self.account.is_within_publish_window(now=dt_3am))
+        self.assertTrue(self.account.is_within_publish_window(now=dt_10am))
+        self.assertFalse(self.account.is_within_publish_window(now=dt_22pm))
+
+        next_from_3am = self.account.next_publish_window_start(now=dt_3am)
+        self.assertEqual(next_from_3am.hour, 8)
+        self.assertEqual(next_from_3am.minute, 0)
+        self.assertEqual(next_from_3am.day, 10)
+
+        next_from_22pm = self.account.next_publish_window_start(now=dt_22pm)
+        self.assertEqual(next_from_22pm.hour, 8)
+        self.assertEqual(next_from_22pm.day, 11)
+
+        # 3. Janela noturna que cruza meia-noite (22h às 06h)
+        self.account.publish_window_start_hour = 22
+        self.account.publish_window_end_hour = 6
+        self.account.save()
+        self.assertTrue(self.account.is_within_publish_window(now=dt_22pm))
+        self.assertTrue(self.account.is_within_publish_window(now=dt_3am))
+        self.assertFalse(self.account.is_within_publish_window(now=dt_10am))
+
+        # 4. Adiamento automático em publish_proposal_task quando fora da janela segura
+        listing = Listing.objects.create(
+            account=self.account,
+            external_id="MLB_WINDOW_33",
+            sku_readonly="WD-WIN-33",
+            original_title="Produto Janela Segura",
+            status=ListingStatus.REVIEW,
+        )
+        snap = ListingSnapshot.objects.create(
+            listing=listing,
+            raw_item_json={"id": "MLB_WINDOW_33", "title": "Produto Janela Segura"},
+            raw_description_json={"plain_text": "Desc"},
+            category_attributes_json=[],
+            is_baseline=True,
+        )
+        proposal = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snap,
+            proposed_title="Produto Janela Segura Otimizado",
+            proposed_description="Descrição otimizada",
+            status=ProposalStatus.APPROVED,
+        )
+
+        # Simula Dry-Run inclui chave publish_window e cria AuditEvent DRY_RUN
+        dry_info = simulate_proposal_patch(proposal)
+        self.assertIn("publish_window", dry_info)
+        self.assertTrue(dry_info["publish_window"]["enabled"])
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                listing=listing,
+                proposal=proposal,
+                event_type=AuditEventTypeChoices.DRY_RUN,
+            ).exists()
+        )
+
+        with patch.object(
+            MarketplaceAccount,
+            "is_within_publish_window",
+            return_value=False,
+        ):
+            res = publish_proposal_task(proposal.pk, apply_jitter=False)
+            self.assertEqual(res["status"], "deferred_by_publish_window")
+            self.assertEqual(res["proposal_id"], proposal.pk)
+            self.assertTrue(
+                AuditEvent.objects.filter(
+                    listing=listing,
+                    proposal=proposal,
+                    event_type=AuditEventTypeChoices.WINDOW_DEFERRED,
+                ).exists()
+            )
+
+    def test_verify_wedrop_integrity_ok_normal_stock_price_sync_vs_critical_drift_detection(
+        self,
+    ) -> None:
+        """Item 33: Guardião WeDrop distingue atualização normal de preço/estoque (OK) de perda de SKU/variações (DRIFT_DETECTED)."""
+        from apps.catalog.models import (
+            WeDropCheckpointChoices,
+            WeDropCheckStatusChoices,
+        )
+        from apps.catalog.services.guardian import verify_wedrop_integrity
+        from apps.governance.models import AuditEvent, AuditEventTypeChoices
+
+        listing = Listing.objects.create(
+            account=self.account,
+            external_id="MLB_GUARDIAN_33",
+            sku_readonly="WD-GUARD-01",
+            original_title="Teclado Mecânico Gamer",
+            status=ListingStatus.PUBLISHED,
+        )
+        baseline = ListingSnapshot.objects.create(
+            listing=listing,
+            raw_item_json={
+                "id": "MLB_GUARDIAN_33",
+                "title": "Teclado Mecânico Gamer",
+                "price": 199.90,
+                "available_quantity": 15,
+                "seller_custom_field": "WD-GUARD-01",
+                "attributes": [
+                    {"id": "SELLER_SKU", "value_name": "WD-GUARD-01"},
+                    {"id": "BRAND", "value_name": "Genérica"},
+                ],
+                "variations": [
+                    {"id": 101, "seller_custom_field": "WD-GUARD-01-BLK"},
+                ],
+            },
+            raw_description_json={"plain_text": "Teclado original"},
+            category_attributes_json=[],
+            is_baseline=True,
+        )
+        proposal = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=baseline,
+            proposed_title="Teclado Mecânico Gamer Switch Blue ABNT2",
+            proposed_description="Teclado otimizado",
+            status=ProposalStatus.PUBLISHED,
+        )
+
+        # Caso 1: SKU e variações intactos, estoque mudou de 15 -> 9 e preço de 199.90 -> 209.90 (Sincronização normal WeDrop)
+        mock_adapter_ok = MagicMock()
+        mock_adapter_ok.get_listing_details.return_value = {
+            "id": "MLB_GUARDIAN_33",
+            "title": "Teclado Mecânico Gamer Switch Blue ABNT2",
+            "price": 209.90,
+            "available_quantity": 9,
+            "seller_custom_field": "WD-GUARD-01",
+            "attributes": [
+                {"id": "SELLER_SKU", "value_name": "WD-GUARD-01"},
+            ],
+            "variations": [
+                {"id": 101, "seller_custom_field": "WD-GUARD-01-BLK"},
+            ],
+        }
+
+        check_ok = verify_wedrop_integrity(
+            listing=listing,
+            proposal=proposal,
+            checkpoint=WeDropCheckpointChoices.AFTER_1H,
+            adapter=mock_adapter_ok,
+        )
+        self.assertEqual(check_ok.status, WeDropCheckStatusChoices.OK)
+        self.assertIn("Sincronização WeDrop ativa", check_ok.notes)
+        self.assertIn("price", check_ok.diff_json["telemetry"])
+        self.assertIn("available_quantity", check_ok.diff_json["telemetry"])
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                listing=listing,
+                proposal=proposal,
+                event_type=AuditEventTypeChoices.WEDROP_CHECK_OK,
+            ).exists()
+        )
+
+        # Caso 2: Divergência crítica — SELLER_SKU removido e variação alterada
+        mock_adapter_drift = MagicMock()
+        mock_adapter_drift.get_listing_details.return_value = {
+            "id": "MLB_GUARDIAN_33",
+            "title": "Teclado Mecânico Gamer Switch Blue ABNT2",
+            "price": 0,
+            "available_quantity": 9,
+            "seller_custom_field": "",
+            "attributes": [],
+            "variations": [],
+        }
+
+        check_drift = verify_wedrop_integrity(
+            listing=listing,
+            proposal=proposal,
+            checkpoint=WeDropCheckpointChoices.AFTER_24H,
+            adapter=mock_adapter_drift,
+        )
+        self.assertEqual(check_drift.status, WeDropCheckStatusChoices.DRIFT_DETECTED)
+        self.assertIn("seller_custom_field", check_drift.diff_json["critical_drifts"])
+        self.assertIn("SELLER_SKU", check_drift.diff_json["critical_drifts"])
+        self.assertIn("variations", check_drift.diff_json["critical_drifts"])
+        self.assertIn("price", check_drift.diff_json["critical_drifts"])
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                listing=listing,
+                proposal=proposal,
+                event_type=AuditEventTypeChoices.WEDROP_CHECK_ALERT,
+                severity="critical",
+            ).exists()
+        )

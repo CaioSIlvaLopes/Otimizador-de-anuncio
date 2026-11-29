@@ -29,6 +29,7 @@ from .views import (
     proposal_ml_keywords,
     proposal_source_photo_delete,
     proposal_source_photos_upload,
+    proposal_wedrop_check,
     proposals_bulk_action,
     quotas_dashboard,
     studio_preset_delete,
@@ -96,6 +97,11 @@ urlpatterns = [
         "proposals/<int:proposal_id>/ml-keywords/",
         proposal_ml_keywords,
         name="proposal_ml_keywords",
+    ),
+    path(
+        "proposals/<int:proposal_id>/wedrop-check/",
+        proposal_wedrop_check,
+        name="proposal_wedrop_check",
     ),
     # Presets de Estúdio (Item 32)
     path(

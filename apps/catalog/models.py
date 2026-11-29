@@ -1,7 +1,23 @@
-"""Models do app catalog: Listing, ListingSnapshot (imutável) e OptimizationProposal."""
+"""Models do app catalog: Listing, ListingSnapshot (imutável), OptimizationProposal e WeDropIntegrityCheck."""
 from typing import Any
 
 from django.db import models
+
+
+class WeDropCheckpointChoices(models.TextChoices):
+    """Momentos de verificação do Guardião WeDrop Pós-Patch (Item 33)."""
+
+    AFTER_1H = "1H", "Pós-Patch 1h"
+    AFTER_24H = "24H", "Pós-Patch 24h"
+    MANUAL = "MANUAL", "Checagem Manual"
+
+
+class WeDropCheckStatusChoices(models.TextChoices):
+    """Resultado da verificação de integridade do vínculo WeDrop."""
+
+    OK = "OK", "Íntegro"
+    DRIFT_DETECTED = "DRIFT_DETECTED", "Divergência Crítica"
+    ERROR = "ERROR", "Erro de Consulta"
 
 
 class ListingStatus(models.TextChoices):
@@ -263,3 +279,60 @@ class OptimizationProposal(models.Model):
             f"Proposta #{self.pk} - {self.listing.external_id} "
             f"(Score: {self.confidence_score}/100 - {self.status})"
         )
+
+
+class WeDropIntegrityCheck(models.Model):
+    """Registro de verificação pós-patch (1h, 24h ou manual) da integridade do vínculo WeDrop."""
+
+    listing = models.ForeignKey(
+        Listing,
+        related_name="wedrop_checks",
+        on_delete=models.CASCADE,
+        verbose_name="Anúncio",
+    )
+    proposal = models.ForeignKey(
+        OptimizationProposal,
+        related_name="wedrop_checks",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        verbose_name="Proposta",
+    )
+    checkpoint = models.CharField(
+        "Checkpoint",
+        max_length=16,
+        choices=WeDropCheckpointChoices.choices,
+        default=WeDropCheckpointChoices.MANUAL,
+    )
+    status = models.CharField(
+        "Status de Integridade",
+        max_length=20,
+        choices=WeDropCheckStatusChoices.choices,
+        default=WeDropCheckStatusChoices.OK,
+    )
+    diff_json = models.JSONField(
+        "Diagnóstico de Diferenças (JSON)",
+        default=dict,
+        blank=True,
+    )
+    notes = models.TextField(
+        "Observações",
+        blank=True,
+        default="",
+    )
+    checked_at = models.DateTimeField(
+        "Verificado em",
+        auto_now_add=True,
+        db_index=True,
+    )
+
+    class Meta:
+        verbose_name = "Verificação Guardião WeDrop"
+        verbose_name_plural = "Verificações Guardião WeDrop"
+        ordering = ["-checked_at", "-id"]
+
+    def __str__(self) -> str:
+        return (
+            f"WeDrop Check [{self.checkpoint}] {self.listing.external_id} — {self.status}"
+        )
+

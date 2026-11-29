@@ -9,7 +9,8 @@ from PIL import Image
 
 from apps.agents.client import download_listing_images
 from apps.catalog.models import OptimizationProposal
-from apps.governance.models import DailyQuotaLog
+from apps.governance.models import AuditEventTypeChoices, DailyQuotaLog
+from apps.governance.services.audit import record_audit_event
 from apps.media_studio.models import (
     MediaAsset,
     MediaAssetStatus,
@@ -380,6 +381,21 @@ def generate_images_for_proposal(
     ]
     _sync_proposal_media_assets_json(proposal, extra_options=common_meta)
     DailyQuotaLog.get_today().record_media_job(count=1)
+    record_audit_event(
+        listing=proposal.listing,
+        proposal=proposal,
+        event_type=AuditEventTypeChoices.MEDIA_GENERATED,
+        summary=(
+            f"Capa Fundo Branco 1200x1200 e 4 Cards Informativos gerados "
+            f"(tema '{resolved_theme}', modelo '{resolved_model}')."
+        ),
+        metadata={
+            "assets_count": len(assets),
+            "card_theme": resolved_theme,
+            "rembg_model": resolved_model,
+            "add_contact_shadow": shadow_enabled,
+        },
+    )
 
     return assets
 
@@ -518,4 +534,20 @@ def generate_videos_for_proposal(
 
     _sync_proposal_media_assets_json(proposal)
     DailyQuotaLog.get_today().record_media_job(count=1)
+    record_audit_event(
+        listing=proposal.listing,
+        proposal=proposal,
+        event_type=AuditEventTypeChoices.VIDEO_GENERATED,
+        summary=(
+            f"{len(created_videos)} vídeo(s) curto(s) renderizado(s) "
+            f"({resolved_motion}, voz {resolved_voice} {resolved_rate})."
+        ),
+        metadata={
+            "videos_count": len(created_videos),
+            "formats": list(formats),
+            "voice": resolved_voice,
+            "rate": resolved_rate,
+            "motion_style": resolved_motion,
+        },
+    )
     return created_videos

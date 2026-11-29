@@ -1,5 +1,5 @@
-"""Model MarketplaceAccount com cofre Fernet de tokens OAuth, Circuit-Breaker e Identidade Visual por Loja."""
-from datetime import timedelta
+"""Model MarketplaceAccount com cofre Fernet de tokens OAuth, Circuit-Breaker, Identidade Visual e Janela Segura."""
+from datetime import datetime, timedelta
 
 from django.db import models
 from django.utils import timezone
@@ -94,6 +94,18 @@ class MarketplaceAccount(models.Model):
         blank=True,
         default="",
         help_text="Exibida discretamente apenas nos 4 cards informativos (nunca na capa branca).",
+    )
+    publish_window_enabled = models.BooleanField(
+        "Ativar Janela Segura de Publicação",
+        default=False,
+    )
+    publish_window_start_hour = models.PositiveSmallIntegerField(
+        "Hora Inicial da Janela Segura (0-23)",
+        default=8,
+    )
+    publish_window_end_hour = models.PositiveSmallIntegerField(
+        "Hora Final da Janela Segura (0-23)",
+        default=21,
     )
     is_active = models.BooleanField(
         "Ativa",
@@ -190,3 +202,44 @@ class MarketplaceAccount(models.Model):
                     "updated_at",
                 ]
             )
+
+    def _to_local_datetime(self, now: datetime | None = None) -> datetime:
+        """Normaliza o datetime de referência para o fuso local configurado no Django."""
+        ref = now or timezone.now()
+        if timezone.is_aware(ref):
+            return timezone.localtime(ref)
+        return ref
+
+    def is_within_publish_window(self, now: datetime | None = None) -> bool:
+        """
+        Verifica se o horário local atual está dentro da janela segura de publicação.
+        Se publish_window_enabled=False, retorna sempre True.
+        Suporta janelas diurnas (start <= end, ex: 08h..21h) e noturnas que cruzam meia-noite (start > end, ex: 22h..06h).
+        """
+        if not self.publish_window_enabled:
+            return True
+
+        local_dt = self._to_local_datetime(now)
+        hour = int(local_dt.hour)
+        start_h = max(0, min(23, int(self.publish_window_start_hour or 0)))
+        end_h = max(0, min(23, int(self.publish_window_end_hour or 0)))
+
+        if start_h < end_h:
+            return start_h <= hour < end_h
+        if start_h > end_h:
+            return hour >= start_h or hour < end_h
+        return True
+
+    def next_publish_window_start(self, now: datetime | None = None) -> datetime:
+        """Retorna o próximo datetime local (com minutos e segundos zerados) em que a janela segura abrirá."""
+        local_dt = self._to_local_datetime(now)
+        start_h = max(0, min(23, int(self.publish_window_start_hour or 0)))
+        candidate = local_dt.replace(
+            hour=start_h,
+            minute=0,
+            second=0,
+            microsecond=0,
+        )
+        if candidate <= local_dt:
+            candidate = candidate + timedelta(days=1)
+        return candidate

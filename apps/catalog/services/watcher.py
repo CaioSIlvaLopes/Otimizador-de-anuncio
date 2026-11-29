@@ -5,6 +5,8 @@ from django.db import transaction
 
 from apps.accounts_vault.models import MarketplaceAccount
 from apps.catalog.models import Listing, ListingSnapshot, ListingStatus
+from apps.governance.models import AuditEventTypeChoices
+from apps.governance.services.audit import record_audit_event
 from apps.marketplaces.exceptions import CircuitBreakerOpenError, MarketplaceAPIError
 from apps.marketplaces.factory import get_adapter_for_account
 
@@ -136,6 +138,17 @@ def sync_account_listings(
                 is_baseline=True,
             )
             existing_map[external_id] = listing
+
+        record_audit_event(
+            listing=listing,
+            event_type=AuditEventTypeChoices.DETECTED,
+            summary=f"Anúncio {external_id} capturado pelo Watcher com Snapshot Baseline imutável.",
+            metadata={
+                "source": "watcher",
+                "sku_readonly": sku_readonly,
+                "sold_quantity": new_sold_qty,
+            },
+        )
 
         summary["detected"] += 1
 

@@ -1355,3 +1355,131 @@ class GovernanceTests(TestCase):
         acc.refresh_from_db()
         self.assertEqual(acc.card_palette, "mp072_dark")
         self.assertEqual(acc.brand_tagline, "Loja Oficial • Nota Fiscal")
+
+    def test_item33_audit_event_timeline_wedrop_check_endpoint_and_publish_window_account_update(
+        self,
+    ) -> None:
+        """Item 33: valida Timeline AuditEvent na revisão, POST wedrop-check, painel WeDrop em quotas e janela segura na conta."""
+        from apps.catalog.models import WeDropCheckStatusChoices, WeDropIntegrityCheck
+        from apps.governance.models import AuditEvent, AuditEventTypeChoices
+
+        User = get_user_model()
+        staff_user = User.objects.create_superuser(
+            username="item33_gov_op",
+            email="gov33@example.com",
+            password="password123",
+        )
+        self.client.force_login(staff_user)
+
+        acc = MarketplaceAccount.objects.create(
+            name="ML Governança 33",
+            channel=ChannelChoices.MERCADO_LIVRE,
+            seller_id="LOCAL_SANDBOX_SELLER",
+        )
+        listing = Listing.objects.create(
+            account=acc,
+            external_id="MLB_GOV_33",
+            sku_readonly="WD-GOV-33",
+            original_title="Fone Bluetooth Sem Fio",
+            status=ListingStatus.REVIEW,
+        )
+        snap = ListingSnapshot.objects.create(
+            listing=listing,
+            raw_item_json={
+                "id": "MLB_GOV_33",
+                "title": "Fone Bluetooth Sem Fio",
+                "price": 149.90,
+                "available_quantity": 8,
+                "seller_custom_field": "WD-GOV-33",
+                "attributes": [{"id": "SELLER_SKU", "value_name": "WD-GOV-33"}],
+            },
+            raw_description_json={"plain_text": "Fone Bluetooth 5.3"},
+            category_attributes_json=[],
+            is_baseline=True,
+        )
+        proposal = OptimizationProposal.objects.create(
+            listing=listing,
+            baseline_snapshot=snap,
+            proposed_title="Fone de Ouvido Bluetooth 5.3 Sem Fio Com Microfone",
+            proposed_description="Fone Bluetooth 5.3 com estojo de recarga.",
+            status=ProposalStatus.PENDING_REVIEW,
+        )
+
+        # 1. Salvar rascunho grava AuditEvent(EDITED) e aprovar grava AuditEvent(APPROVED)
+        draft_res = self.client.post(
+            reverse("dashboard:proposal_detail", args=[proposal.pk]),
+            {
+                "action": "save_draft",
+                "proposed_title": "Fone de Ouvido Bluetooth 5.3 Sem Fio Intra-Auricular",
+                "proposed_description": "Fone Bluetooth 5.3 com estojo de recarga.",
+            },
+        )
+        self.assertEqual(draft_res.status_code, 302)
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                listing=listing,
+                proposal=proposal,
+                event_type=AuditEventTypeChoices.EDITED,
+            ).exists()
+        )
+
+        approve_res = self.client.post(
+            reverse("dashboard:proposal_detail", args=[proposal.pk]),
+            {
+                "action": "save_approve",
+                "proposed_title": "Fone de Ouvido Bluetooth 5.3 Sem Fio Intra-Auricular",
+                "proposed_description": "Fone Bluetooth 5.3 com estojo de recarga.",
+            },
+        )
+        self.assertEqual(approve_res.status_code, 302)
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                listing=listing,
+                proposal=proposal,
+                event_type=AuditEventTypeChoices.APPROVED,
+            ).exists()
+        )
+
+        # 2. Disparo manual do Guardião WeDrop via POST /dashboard/proposals/<id>/wedrop-check/
+        wedrop_res = self.client.post(
+            reverse("dashboard:proposal_wedrop_check", args=[proposal.pk]),
+            follow=True,
+        )
+        self.assertEqual(wedrop_res.status_code, 200)
+        check = WeDropIntegrityCheck.objects.filter(
+            listing=listing,
+            proposal=proposal,
+        ).first()
+        self.assertIsNotNone(check)
+        self.assertEqual(check.status, WeDropCheckStatusChoices.OK)
+        self.assertContains(wedrop_res, "Timeline &amp; Guardião")
+        self.assertContains(wedrop_res, "sec-audit-timeline")
+        self.assertContains(wedrop_res, "Guardião WeDrop Pós-Patch")
+
+        # 3. Painel global do Guardião WeDrop em /dashboard/quotas/
+        quotas_res = self.client.get(reverse("dashboard:quotas_dashboard"))
+        self.assertEqual(quotas_res.status_code, 200)
+        self.assertContains(
+            quotas_res,
+            "Guardião WeDrop — Últimas Verificações",
+        )
+        self.assertContains(quotas_res, "MLB_GOV_33")
+
+        # 4. Configuração da Janela Segura de Publicação em /dashboard/accounts/<id>/update/
+        win_res = self.client.post(
+            reverse("dashboard:account_update", args=[acc.pk]),
+            {
+                "name": "ML Governança 33",
+                "max_daily_patches": "45",
+                "publish_window_form_present": "1",
+                "publish_window_enabled": "1",
+                "publish_window_start_hour": "9",
+                "publish_window_end_hour": "20",
+                "is_active": "1",
+            },
+        )
+        self.assertEqual(win_res.status_code, 302)
+        acc.refresh_from_db()
+        self.assertTrue(acc.publish_window_enabled)
+        self.assertEqual(acc.publish_window_start_hour, 9)
+        self.assertEqual(acc.publish_window_end_hour, 20)

@@ -136,6 +136,25 @@
           {% endif %}
         </div>
       </div>
+
+      <div class="account-card__metric-item">
+        <span class="kpi-card__label">Janela Segura de Publicação (Item 33)</span>
+        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+          {% if acc.publish_window_enabled %}
+            {% if acc.is_within_publish_window %}
+            <span class="chip chip--selected">
+              Ativa ({{ acc.publish_window_start_hour }}h–{{ acc.publish_window_end_hour }}h) • Aberta Agora
+            </span>
+            {% else %}
+            <span class="chip chip--warning">
+              Ativa ({{ acc.publish_window_start_hour }}h–{{ acc.publish_window_end_hour }}h) • Fechada (abre {{ acc.next_publish_window_start|date:"d/m H:i" }})
+            </span>
+            {% endif %}
+          {% else %}
+          <span class="chip chip--filter">Desativada (Publicação 24h Livre)</span>
+          {% endif %}
+        </div>
+      </div>
     </div>
 
     {% if acc.last_error_message %}
@@ -258,6 +277,46 @@
             id="id-acc-logo-{{ acc.id }}"
             name="brand_logo"
             accept="image/*"
+            class="form-control"
+          >
+        </div>
+
+        <input type="hidden" name="publish_window_form_present" value="1">
+
+        <div class="filter-bar__group">
+          <label class="checkbox-row" style="margin-top: 1.25rem;">
+            <input
+              type="checkbox"
+              name="publish_window_enabled"
+              value="1"
+              {% if acc.publish_window_enabled %}checked{% endif %}
+            >
+            <span>Ativar Janela Segura de Publicação</span>
+          </label>
+        </div>
+
+        <div class="filter-bar__group">
+          <label class="filter-bar__label" for="id-acc-win-start-{{ acc.id }}">Início da Janela (0-23h)</label>
+          <input
+            type="number"
+            id="id-acc-win-start-{{ acc.id }}"
+            name="publish_window_start_hour"
+            value="{{ acc.publish_window_start_hour }}"
+            min="0"
+            max="23"
+            class="form-control"
+          >
+        </div>
+
+        <div class="filter-bar__group">
+          <label class="filter-bar__label" for="id-acc-win-end-{{ acc.id }}">Fim da Janela (0-23h)</label>
+          <input
+            type="number"
+            id="id-acc-win-end-{{ acc.id }}"
+            name="publish_window_end_hour"
+            value="{{ acc.publish_window_end_hour }}"
+            min="0"
+            max="23"
             class="form-control"
           >
         </div>

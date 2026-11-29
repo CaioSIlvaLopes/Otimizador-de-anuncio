@@ -5,6 +5,8 @@ from django.conf import settings
 
 from apps.agents.pipeline import filter_editable_category_attributes
 from apps.catalog.models import Listing, ListingSnapshot, ListingStatus
+from apps.governance.models import AuditEventTypeChoices, AuditSeverityChoices
+from apps.governance.services.audit import record_audit_event
 from apps.marketplaces.exceptions import CircuitBreakerOpenError, WriteDisabledError
 from apps.marketplaces.factory import get_adapter_for_account
 from apps.marketplaces.sanitizer import FORBIDDEN_ATTRIBUTE_IDS, sanitize_patch_payload
@@ -98,6 +100,17 @@ def rollback_listing_to_baseline(
     sanitized_payload = sanitize_patch_payload(candidate_payload)
 
     if dry_run:
+        record_audit_event(
+            listing=listing,
+            event_type=AuditEventTypeChoices.ROLLBACK,
+            severity=AuditSeverityChoices.INFO,
+            summary=f"Simulação Dry-Run de Rollback para o Snapshot Baseline #{baseline.pk}.",
+            metadata={
+                "dry_run": True,
+                "baseline_snapshot_id": baseline.pk,
+                "payload_keys": sorted(sanitized_payload.keys()),
+            },
+        )
         return {
             "dry_run": True,
             "external_id": listing.external_id,
@@ -115,6 +128,18 @@ def rollback_listing_to_baseline(
 
     listing.status = ListingStatus.DETECTED
     listing.save(update_fields=["status", "updated_at"])
+
+    record_audit_event(
+        listing=listing,
+        event_type=AuditEventTypeChoices.ROLLBACK,
+        severity=AuditSeverityChoices.WARNING,
+        summary=f"Rollback ao vivo executado para o Snapshot Baseline #{baseline.pk}.",
+        metadata={
+            "dry_run": False,
+            "baseline_snapshot_id": baseline.pk,
+            "payload_keys": sorted(sanitized_payload.keys()),
+        },
+    )
 
     return {
         "dry_run": False,

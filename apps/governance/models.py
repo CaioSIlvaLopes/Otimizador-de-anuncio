@@ -1,9 +1,35 @@
-"""Models de governança: PromptConfig (versionamento e blocklists) e DailyQuotaLog (orçamento diário)."""
+"""Models de governança: PromptConfig (versionamento e blocklists), DailyQuotaLog e AuditEvent."""
 from django.conf import settings
 from django.db import models, transaction
 from django.utils import timezone
 
 from apps.accounts_vault.models import MarketplaceAccount
+
+
+class AuditEventTypeChoices(models.TextChoices):
+    """Tipos de eventos cronológicos da Timeline de Auditoria (Item 33)."""
+
+    DETECTED = "DETECTED", "Capturado / Importado"
+    OPTIMIZED = "OPTIMIZED", "Otimizado pelos 4 Sub-Agentes"
+    EDITED = "EDITED", "Rascunho Editado"
+    MEDIA_GENERATED = "MEDIA_GENERATED", "Capa e Cards Gerados"
+    VIDEO_GENERATED = "VIDEO_GENERATED", "Vídeos Renderizados"
+    DRY_RUN = "DRY_RUN", "Simulação Dry-Run"
+    APPROVED = "APPROVED", "Proposta Aprovada"
+    REJECTED = "REJECTED", "Proposta Rejeitada"
+    WINDOW_DEFERRED = "WINDOW_DEFERRED", "Aguardando Janela Segura"
+    PUBLISHED = "PUBLISHED", "Patch Publicado no Marketplace"
+    ROLLBACK = "ROLLBACK", "Rollback Executado"
+    WEDROP_CHECK_OK = "WEDROP_CHECK_OK", "Guardião WeDrop: Vínculo Íntegro"
+    WEDROP_CHECK_ALERT = "WEDROP_CHECK_ALERT", "Guardião WeDrop: Alerta de Divergência"
+
+
+class AuditSeverityChoices(models.TextChoices):
+    """Níveis de severidade visual de um evento na Timeline de Auditoria."""
+
+    INFO = "info", "Info"
+    WARNING = "warning", "Atenção"
+    CRITICAL = "critical", "Crítico"
 
 
 class AgentNameChoices(models.TextChoices):
@@ -217,3 +243,63 @@ class DailyQuotaLog(models.Model):
             locked.save(update_fields=["patches_sent_by_account"])
             self.patches_sent_by_account = mapping
         return new_count
+
+
+class AuditEvent(models.Model):
+    """Evento cronológico auditável de ciclo de vida do anúncio, proposta, patch e Guardião WeDrop."""
+
+    listing = models.ForeignKey(
+        "catalog.Listing",
+        related_name="audit_events",
+        on_delete=models.CASCADE,
+        verbose_name="Anúncio",
+    )
+    proposal = models.ForeignKey(
+        "catalog.OptimizationProposal",
+        related_name="audit_events",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        verbose_name="Proposta",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        verbose_name="Operador",
+    )
+    event_type = models.CharField(
+        "Tipo de Evento",
+        max_length=32,
+        choices=AuditEventTypeChoices.choices,
+    )
+    severity = models.CharField(
+        "Severidade",
+        max_length=16,
+        choices=AuditSeverityChoices.choices,
+        default=AuditSeverityChoices.INFO,
+    )
+    summary = models.CharField(
+        "Resumo",
+        max_length=255,
+    )
+    metadata_json = models.JSONField(
+        "Metadados JSON",
+        default=dict,
+        blank=True,
+    )
+    created_at = models.DateTimeField(
+        "Registrado em",
+        auto_now_add=True,
+        db_index=True,
+    )
+
+    class Meta:
+        verbose_name = "Evento de Auditoria"
+        verbose_name_plural = "Eventos de Auditoria"
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self) -> str:
+        return f"[{self.event_type}] {self.listing.external_id} — {self.summary}"
+

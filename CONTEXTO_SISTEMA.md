@@ -77,12 +77,14 @@ O processamento é estritamente isolado em **duas filas** para que tarefas pesad
 ---
 
 ## 6. Modelos Principais (Mapa de Dados)
-* **`accounts_vault.MarketplaceAccount`:** loja conectada, canal, tokens criptografados, expiração, `max_daily_patches`, `consecutive_errors`, `is_paused_by_circuit_breaker`.
+* **`accounts_vault.MarketplaceAccount`:** loja conectada, canal, tokens criptografados, expiração, `max_daily_patches`, `consecutive_errors`, `is_paused_by_circuit_breaker`, identidade visual (`brand_logo`, `card_palette`, `brand_tagline`) e janela segura (`publish_window_enabled`, `publish_window_start_hour`, `publish_window_end_hour`).
 * **`catalog.Listing`:** vínculo com a conta, `external_id`, `sku_readonly`, `sold_quantity`, `status` (`DETECTED`, `PROCESSING`, `REVIEW`, `PUBLISHED`, `FAILED`), `confidence_score`.
 * **`catalog.ListingSnapshot`:** `listing`, `raw_payload_json`, `captured_at` (imutável).
 * **`catalog.OptimizationProposal`:** `listing`, `extracted_facts_json`, `proposed_title`, `proposed_description`, `proposed_attributes_json`, `media_assets_json`, `auditor_warnings`, `status`.
+* **`catalog.WeDropIntegrityCheck`:** verificação pós-patch (`1H`, `24H`, `MANUAL`) da integridade de `SELLER_SKU`, `seller_custom_field`, `variations`, `price` e `available_quantity`.
 * **`governance.PromptConfig`:** `agent_name`, `channel`, `system_prompt`, `forbidden_terms`, `version`, `is_active`.
 * **`governance.DailyQuotaLog`:** `date`, `llm_tokens_used`, `media_jobs_run`, `patches_sent_by_account`.
+* **`governance.AuditEvent`:** linha do tempo cronológica de auditoria por anúncio e proposta (`DETECTED`, `OPTIMIZED`, `EDITED`, `MEDIA_GENERATED`, `VIDEO_GENERATED`, `DRY_RUN`, `APPROVED`, `REJECTED`, `WINDOW_DEFERRED`, `PUBLISHED`, `ROLLBACK`, `WEDROP_CHECK_OK`, `WEDROP_CHECK_ALERT`).
 
 ---
 
@@ -104,7 +106,7 @@ O processamento é estritamente isolado em **duas filas** para que tarefas pesad
 ---
 
 ## 9. Status Atual de Execução (Sincronizado com `ROADMAP.md`)
-* **Progresso:** **26 de 33 itens concluídos (~79%)** — Fases 0 (exceto Item 3 externo), 1, 2, 3 (exceto Item 14 que depende do Item 3), 4 completa (Itens 15 a 19) e Itens 24 a 32 concluídos (próximo: Item 33).
-* **Testes Automatizados:** **77 testes passando** (`python manage.py test`).
+* **Progresso:** **27 de 33 itens concluídos (~82%)** — Fases 0 (exceto Item 3 externo), 1, 2, 3 (exceto Item 14 que depende do Item 3), 4 completa (Itens 15 a 19) e 100% da seção de Melhorias & Usabilidade (Itens 24 a 33) concluídos.
+* **Testes Automatizados:** **80 testes passando** (`python manage.py test`).
 * **Trava Global:** `MARKETPLACE_WRITE_ENABLED=False` ativa por padrão.
-* **Próxima Etapa:** Item 33 (Governança Pós-Patch: Timeline de auditoria completa na proposta, janela de horário segura para envio de patches e Guardião WeDrop 1h/24h pós-patch).
+* **Próxima Etapa:** Concluir OAuth2 do Mercado Livre (Item 3) e validar ponta a ponta em 3 a 5 anúncios reais monitorando o Guardião WeDrop por 24h (Item 14), ou avançar para a Fase 5 (Multicanal Shopee / TikTok Shop e Produção VPS — Itens 20 a 23).

@@ -1,4 +1,5 @@
-"""Tasks Celery do módulo catalog (Watcher, Otimização e Publicação com Jitter na fila queue_fast)."""
+"""Tasks Celery do módulo catalog (Watcher, Otimização, Publicação com Janela Segura/Jitter e Guardião WeDrop)."""
+from datetime import timedelta
 import random
 import time
 from typing import Any
@@ -13,9 +14,13 @@ from apps.catalog.models import (
     ListingStatus,
     OptimizationProposal,
     ProposalStatus,
+    WeDropCheckpointChoices,
 )
+from apps.catalog.services.guardian import verify_wedrop_integrity
 from apps.catalog.services.publisher import publish_proposal
 from apps.catalog.services.watcher import sync_account_listings
+from apps.governance.models import AuditEventTypeChoices, AuditSeverityChoices
+from apps.governance.services.audit import record_audit_event
 from apps.marketplaces.exceptions import (
     CircuitBreakerOpenError,
     DailyPatchQuotaExceededError,
@@ -134,10 +139,56 @@ def publish_proposal_task(
             "error": f"OptimizationProposal ID={proposal_id} não encontrada.",
         }
 
+    account = proposal.listing.account
+    min_sec = int(getattr(settings, "PUBLISH_JITTER_MIN_SECONDS", 45))
+    max_sec = int(getattr(settings, "PUBLISH_JITTER_MAX_SECONDS", 150))
+
+    if account.publish_window_enabled and not account.is_within_publish_window():
+        jitter = (
+            round(random.uniform(min_sec, max_sec), 2)
+            if max_sec >= min_sec > 0
+            else 0.0
+        )
+        next_window_start = account.next_publish_window_start()
+        eta = next_window_start + timedelta(seconds=jitter)
+
+        record_audit_event(
+            listing=proposal.listing,
+            proposal=proposal,
+            event_type=AuditEventTypeChoices.WINDOW_DEFERRED,
+            severity=AuditSeverityChoices.WARNING,
+            summary=(
+                f"Publicação da Proposta #{proposal.pk} adiada pela Janela Segura "
+                f"({account.publish_window_start_hour:02d}h–{account.publish_window_end_hour:02d}h). "
+                f"Reagendada para {next_window_start:%d/%m %H:%M}."
+            ),
+            metadata={
+                "start_hour": account.publish_window_start_hour,
+                "end_hour": account.publish_window_end_hour,
+                "next_window_start": next_window_start.isoformat(),
+                "eta": eta.isoformat(),
+                "jitter_seconds": jitter,
+            },
+        )
+        try:
+            publish_proposal_task.apply_async(
+                args=[proposal.pk],
+                kwargs={"apply_jitter": False},
+                eta=eta,
+            )
+        except Exception:
+            pass
+
+        return {
+            "status": "deferred_by_publish_window",
+            "proposal_id": proposal.pk,
+            "next_window_start": next_window_start.isoformat(),
+            "eta": eta.isoformat(),
+            "jitter_seconds": jitter,
+        }
+
     jitter_applied = 0.0
     if apply_jitter:
-        min_sec = int(getattr(settings, "PUBLISH_JITTER_MIN_SECONDS", 45))
-        max_sec = int(getattr(settings, "PUBLISH_JITTER_MAX_SECONDS", 150))
         if max_sec >= min_sec > 0:
             jitter_applied = round(random.uniform(min_sec, max_sec), 2)
             time.sleep(jitter_applied)
@@ -166,3 +217,40 @@ def publish_proposal_task(
             "jitter_seconds": jitter_applied,
             "error": str(exc),
         }
+
+
+@shared_task(name="apps.catalog.tasks.verify_wedrop_integrity_task", queue="queue_fast")
+def verify_wedrop_integrity_task(
+    proposal_id: int,
+    checkpoint: str = WeDropCheckpointChoices.AFTER_1H,
+) -> dict[str, Any]:
+    """Executa a verificação automática pós-patch (1h ou 24h) do Guardião WeDrop na fila queue_fast."""
+    try:
+        proposal = OptimizationProposal.objects.select_related(
+            "listing",
+            "listing__account",
+            "baseline_snapshot",
+        ).get(pk=proposal_id)
+    except OptimizationProposal.DoesNotExist:
+        return {
+            "status": "error",
+            "proposal_id": proposal_id,
+            "checkpoint": checkpoint,
+            "error": f"OptimizationProposal ID={proposal_id} não encontrada.",
+        }
+
+    check = verify_wedrop_integrity(
+        listing=proposal.listing,
+        proposal=proposal,
+        checkpoint=checkpoint,
+    )
+    return {
+        "status": check.status,
+        "check_id": check.pk,
+        "proposal_id": proposal.pk,
+        "listing_id": proposal.listing_id,
+        "external_id": proposal.listing.external_id,
+        "checkpoint": check.checkpoint,
+        "notes": check.notes,
+    }
+

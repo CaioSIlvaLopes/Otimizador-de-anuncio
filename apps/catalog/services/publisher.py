@@ -5,7 +5,8 @@ from django.conf import settings
 from django.utils import timezone
 
 from apps.catalog.models import ListingStatus, OptimizationProposal, ProposalStatus
-from apps.governance.models import DailyQuotaLog
+from apps.governance.models import AuditEventTypeChoices, DailyQuotaLog
+from apps.governance.services.audit import record_audit_event
 from apps.marketplaces.exceptions import (
     CircuitBreakerOpenError,
     DailyPatchQuotaExceededError,
@@ -148,6 +149,28 @@ def simulate_proposal_patch(
         live_item_data=None,
         picture_ids=sim_pic_ids,
     )
+    account = proposal.listing.account
+    publish_window_info = {
+        "enabled": bool(account.publish_window_enabled),
+        "start_hour": int(account.publish_window_start_hour),
+        "end_hour": int(account.publish_window_end_hour),
+        "is_open_now": bool(account.is_within_publish_window()),
+        "next_window_start": account.next_publish_window_start().isoformat(),
+    }
+    record_audit_event(
+        listing=proposal.listing,
+        proposal=proposal,
+        event_type=AuditEventTypeChoices.DRY_RUN,
+        summary=(
+            f"Simulação Dry-Run da Proposta #{proposal.pk} executada "
+            f"(campos sanitizados: {', '.join(sorted(sanitized_payload.keys()))})."
+        ),
+        metadata={
+            "payload_keys": sorted(sanitized_payload.keys()),
+            "preflight_warnings": preflight_warnings,
+            "publish_window": publish_window_info,
+        },
+    )
     return {
         "dry_run": True,
         "proposal_id": proposal.pk,
@@ -157,6 +180,7 @@ def simulate_proposal_patch(
         "marketplace_write_enabled": bool(
             getattr(settings, "MARKETPLACE_WRITE_ENABLED", False)
         ),
+        "publish_window": publish_window_info,
         "payload": sanitized_payload,
         "media_plan": media_plan,
         "preflight_warnings": preflight_warnings,
@@ -252,6 +276,35 @@ def publish_proposal(
 
     listing.status = ListingStatus.PUBLISHED
     listing.save(update_fields=["status", "updated_at"])
+
+    record_audit_event(
+        listing=listing,
+        proposal=proposal,
+        event_type=AuditEventTypeChoices.PUBLISHED,
+        summary=(
+            f"Patch da Proposta #{proposal.pk} publicado no marketplace para {listing.external_id} "
+            f"(patch #{patches_today} do dia)."
+        ),
+        metadata={
+            "payload_keys": sorted(sanitized_payload.keys()),
+            "patches_sent_today": patches_today,
+            "preflight_warnings": preflight_warnings,
+        },
+    )
+
+    try:
+        from apps.catalog.tasks import verify_wedrop_integrity_task
+
+        verify_wedrop_integrity_task.apply_async(
+            args=[proposal.pk, "1H"],
+            countdown=3600,
+        )
+        verify_wedrop_integrity_task.apply_async(
+            args=[proposal.pk, "24H"],
+            countdown=86400,
+        )
+    except Exception:
+        pass
 
     return {
         "dry_run": False,

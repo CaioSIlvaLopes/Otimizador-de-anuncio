@@ -36,7 +36,11 @@ from apps.catalog.models import (
     ListingStatus,
     OptimizationProposal,
     ProposalStatus,
+    WeDropCheckpointChoices,
+    WeDropCheckStatusChoices,
+    WeDropIntegrityCheck,
 )
+from apps.catalog.services.guardian import verify_wedrop_integrity
 from apps.catalog.services.importer import (
     build_sample_import_csv,
     import_listings_from_csv,
@@ -48,10 +52,13 @@ from apps.catalog.services.watcher import sync_account_listings
 from apps.governance.defaults import DEFAULT_PROMPTS, upgrade_prompts_to_v2
 from apps.governance.models import (
     AgentNameChoices,
+    AuditEventTypeChoices,
+    AuditSeverityChoices,
     DailyQuotaLog,
     PromptChannelChoices,
     PromptConfig,
 )
+from apps.governance.services.audit import record_audit_event
 from apps.governance.services.diff import build_word_diff
 from apps.marketplaces.autosuggest import extract_seed_query, fetch_ml_autosuggest
 from apps.marketplaces.exceptions import (
@@ -506,6 +513,18 @@ def catalog_create_listing(request: HttpRequest) -> HttpResponse:
                     is_baseline=True,
                 )
 
+        record_audit_event(
+            listing=listing,
+            actor=request.user,
+            event_type=AuditEventTypeChoices.DETECTED,
+            summary=f"Anúncio {listing.external_id} cadastrado manualmente com Snapshot Baseline imutável.",
+            metadata={
+                "source": "manual_form",
+                "sku_readonly": sku_readonly,
+                "sold_quantity": sold_quantity,
+            },
+        )
+
         if run_ai_now:
             try:
                 listing.status = ListingStatus.PROCESSING
@@ -609,6 +628,14 @@ def proposals_bulk_action(request: HttpRequest) -> HttpResponse:
                 "reviewed_at": now_iso,
             }
             prop.save(update_fields=["status", "media_assets_json", "updated_at"])
+            record_audit_event(
+                listing=prop.listing,
+                proposal=prop,
+                actor=request.user,
+                event_type=AuditEventTypeChoices.APPROVED,
+                summary=f"Proposta #{prop.pk} aprovada em lote por {reviewer_name}.",
+                metadata={"bulk_action": "approve_selected"},
+            )
             approved_count += 1
         messages.success(
             request,
@@ -637,6 +664,20 @@ def proposals_bulk_action(request: HttpRequest) -> HttpResponse:
                     "reviewed_at": now_iso,
                 }
                 prop.save(update_fields=["status", "media_assets_json", "updated_at"])
+                record_audit_event(
+                    listing=prop.listing,
+                    proposal=prop,
+                    actor=request.user,
+                    event_type=AuditEventTypeChoices.APPROVED,
+                    summary=(
+                        f"Proposta #{prop.pk} aprovada em lote (Nota {prop.confidence_score}/100, 0 alertas) "
+                        f"por {reviewer_name}."
+                    ),
+                    metadata={
+                        "bulk_action": "approve_safe_90",
+                        "confidence_score": prop.confidence_score,
+                    },
+                )
                 approved_count += 1
             else:
                 skipped_count += 1
@@ -658,6 +699,15 @@ def proposals_bulk_action(request: HttpRequest) -> HttpResponse:
                 "reviewed_at": now_iso,
             }
             prop.save(update_fields=["status", "media_assets_json", "updated_at"])
+            record_audit_event(
+                listing=prop.listing,
+                proposal=prop,
+                actor=request.user,
+                event_type=AuditEventTypeChoices.REJECTED,
+                severity=AuditSeverityChoices.WARNING,
+                summary=f"Proposta #{prop.pk} rejeitada em lote por {reviewer_name}.",
+                metadata={"bulk_action": "reject_selected"},
+            )
             rejected_count += 1
         messages.warning(
             request,
@@ -1268,6 +1318,14 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
                     "updated_at",
                 ]
             )
+            record_audit_event(
+                listing=listing,
+                proposal=proposal,
+                actor=request.user,
+                event_type=AuditEventTypeChoices.EDITED,
+                summary=f"Rascunho da Proposta #{proposal.pk} editado e salvo manualmente.",
+                metadata={"title_length": len(proposal.proposed_title or "")},
+            )
             messages.info(
                 request,
                 f"Rascunho da Proposta #{proposal.pk} salvo com sucesso (status mantido: {proposal.get_status_display()}).",
@@ -1288,6 +1346,14 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
                     "updated_at",
                 ]
             )
+            record_audit_event(
+                listing=listing,
+                proposal=proposal,
+                actor=request.user,
+                event_type=AuditEventTypeChoices.APPROVED,
+                summary=f"Proposta #{proposal.pk} revisada e marcada como APROVADA.",
+                metadata={"confidence_score": proposal.confidence_score},
+            )
             messages.success(
                 request,
                 f"Proposta #{proposal.pk} salva e marcada como APROVADA.",
@@ -1297,6 +1363,14 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
         elif action == "reject":
             proposal.status = ProposalStatus.REJECTED
             proposal.save(update_fields=["status", "updated_at"])
+            record_audit_event(
+                listing=listing,
+                proposal=proposal,
+                actor=request.user,
+                event_type=AuditEventTypeChoices.REJECTED,
+                severity=AuditSeverityChoices.WARNING,
+                summary=f"Proposta #{proposal.pk} marcada como REJEITADA na revisão.",
+            )
             messages.warning(
                 request,
                 f"Proposta #{proposal.pk} marcada como REJEITADA.",
@@ -1615,8 +1689,49 @@ def proposal_detail(request: HttpRequest, proposal_id: int) -> HttpResponse:
             StudioPreset.objects.select_related("bgm_track").all()
         ),
         "card_palette_choices": CardPaletteChoices.choices,
+        "audit_events": list(
+            listing.audit_events.select_related("actor", "proposal").order_by(
+                "-created_at", "-id"
+            )[:50]
+        ),
+        "wedrop_checks": list(
+            listing.wedrop_checks.select_related("proposal").order_by(
+                "-checked_at", "-id"
+            )[:20]
+        ),
+        "latest_wedrop_check": listing.wedrop_checks.order_by(
+            "-checked_at", "-id"
+        ).first(),
     }
     return render(request, "dashboard/proposal_detail.html", context)
+
+
+@dashboard_staff_required
+@require_POST
+def proposal_wedrop_check(request: HttpRequest, proposal_id: int) -> HttpResponse:
+    """Executa verificação manual imediata do Guardião WeDrop Pós-Patch e registra na Timeline."""
+    proposal = get_object_or_404(
+        OptimizationProposal.objects.select_related(
+            "listing",
+            "listing__account",
+            "baseline_snapshot",
+        ),
+        pk=proposal_id,
+    )
+    check = verify_wedrop_integrity(
+        listing=proposal.listing,
+        proposal=proposal,
+        checkpoint=WeDropCheckpointChoices.MANUAL,
+        actor=request.user,
+    )
+    if check.status == WeDropCheckStatusChoices.DRIFT_DETECTED:
+        messages.error(request, f"Alerta Crítico do Guardião WeDrop: {check.notes}")
+    elif check.status == WeDropCheckStatusChoices.ERROR:
+        messages.warning(request, f"Guardião WeDrop: {check.notes}")
+    else:
+        messages.success(request, f"Guardião WeDrop: {check.notes}")
+
+    return redirect("dashboard:proposal_detail", proposal_id=proposal.pk)
 
 
 @dashboard_staff_required
@@ -1693,6 +1808,11 @@ def accounts_list(request: HttpRequest) -> HttpResponse:
                 "card_palette": acc.card_palette,
                 "card_palette_display": acc.get_card_palette_display(),
                 "brand_tagline": acc.brand_tagline,
+                "publish_window_enabled": acc.publish_window_enabled,
+                "publish_window_start_hour": acc.publish_window_start_hour,
+                "publish_window_end_hour": acc.publish_window_end_hour,
+                "is_within_publish_window": acc.is_within_publish_window(),
+                "next_publish_window_start": acc.next_publish_window_start(),
                 "is_active": acc.is_active,
             }
         )
@@ -1763,6 +1883,24 @@ def account_update(request: HttpRequest, account_id: int) -> HttpResponse:
         acc.brand_logo = uploaded_logo
     elif request.POST.get("clear_brand_logo") in ("on", "true", "1"):
         acc.brand_logo = None
+
+    if (
+        "publish_window_enabled" in request.POST
+        or "publish_window_start_hour" in request.POST
+        or "publish_window_end_hour" in request.POST
+        or "publish_window_form_present" in request.POST
+    ):
+        acc.publish_window_enabled = request.POST.get("publish_window_enabled") in (
+            "on",
+            "true",
+            "1",
+        )
+        raw_start_h = request.POST.get("publish_window_start_hour", "").strip()
+        raw_end_h = request.POST.get("publish_window_end_hour", "").strip()
+        if raw_start_h.isdigit():
+            acc.publish_window_start_hour = max(0, min(23, int(raw_start_h)))
+        if raw_end_h.isdigit():
+            acc.publish_window_end_hour = max(0, min(23, int(raw_end_h)))
 
     acc.is_active = is_active
     acc.save()
@@ -2105,6 +2243,16 @@ def quotas_dashboard(request: HttpRequest) -> HttpResponse:
         .filter(status=ListingStatus.FAILED)
         .order_by("-updated_at")[:10]
     )
+    recent_wedrop_checks = list(
+        WeDropIntegrityCheck.objects.select_related(
+            "listing",
+            "listing__account",
+            "proposal",
+        ).order_by("-checked_at", "-id")[:10]
+    )
+    wedrop_drift_count = WeDropIntegrityCheck.objects.filter(
+        status=WeDropCheckStatusChoices.DRIFT_DETECTED
+    ).count()
 
     context = {
         **_base_dashboard_context(active_nav="quotas"),
@@ -2119,5 +2267,7 @@ def quotas_dashboard(request: HttpRequest) -> HttpResponse:
         "safe_env_config": safe_env_config,
         "failed_proposals": failed_proposals,
         "failed_listings": failed_listings,
+        "recent_wedrop_checks": recent_wedrop_checks,
+        "wedrop_drift_count": wedrop_drift_count,
     }
     return render(request, "dashboard/quotas.html", context)

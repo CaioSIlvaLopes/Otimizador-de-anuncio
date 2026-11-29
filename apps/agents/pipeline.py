@@ -11,7 +11,14 @@ from apps.catalog.models import (
     ProposalStatus,
 )
 from apps.governance.defaults import DEFAULT_FORBIDDEN_TERMS, DEFAULT_PROMPTS
-from apps.governance.models import AgentNameChoices, PromptChannelChoices, PromptConfig
+from apps.governance.models import (
+    AgentNameChoices,
+    AuditEventTypeChoices,
+    AuditSeverityChoices,
+    PromptChannelChoices,
+    PromptConfig,
+)
+from apps.governance.services.audit import record_audit_event
 from apps.marketplaces.autosuggest import extract_seed_query, fetch_ml_autosuggest
 
 from .client import GeminiStructuredClient, download_listing_images
@@ -776,5 +783,26 @@ class OptimizationPipelineService:
         listing.confidence_score = auditor_result.confidence_score
         listing.status = ListingStatus.REVIEW
         listing.save(update_fields=["confidence_score", "status", "updated_at"])
+
+        opt_severity = (
+            AuditSeverityChoices.INFO
+            if int(proposal.confidence_score or 0) >= 80
+            else AuditSeverityChoices.WARNING
+        )
+        record_audit_event(
+            listing=listing,
+            proposal=proposal,
+            event_type=AuditEventTypeChoices.OPTIMIZED,
+            severity=opt_severity,
+            summary=(
+                f"Proposta #{proposal.pk} gerada pelos 4 sub-agentes "
+                f"(Nota {proposal.confidence_score}/100, {total_tokens} tokens)."
+            ),
+            metadata={
+                "confidence_score": proposal.confidence_score,
+                "llm_tokens_used": total_tokens,
+                "warnings_count": len(auditor_result.warnings),
+            },
+        )
 
         return proposal

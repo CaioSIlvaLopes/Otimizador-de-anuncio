@@ -176,4 +176,70 @@
     </div>
   </section>
 </div>
+
+<!-- ITEM 33 — GUARDIÃO WEDROP PÓS-PATCH: ÚLTIMAS VERIFICAÇÕES -->
+<section class="diff-column" style="margin-top: 1.5rem;" aria-label="Guardião WeDrop — Últimas Verificações">
+  <h2 class="diff-column__heading">
+    <span>Guardião WeDrop — Últimas Verificações (1h / 24h / Manual)</span>
+    <span class="badge {% if wedrop_drift_count > 0 %}badge--orange{% else %}badge--blue{% endif %}">
+      {{ recent_wedrop_checks|length }} verificação(ões) recente(s)
+    </span>
+  </h2>
+
+  <div class="queue-panel">
+    <table class="queue-table">
+      <thead>
+        <tr>
+          <th class="queue-table__th">Data / Hora</th>
+          <th class="queue-table__th">Anúncio / Loja</th>
+          <th class="queue-table__th">Checkpoint</th>
+          <th class="queue-table__th">Status</th>
+          <th class="queue-table__th">Diagnóstico</th>
+          <th class="queue-table__th">Ação</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for wcheck in recent_wedrop_checks %}
+        <tr class="queue-table__row">
+          <td class="queue-table__td">{{ wcheck.checked_at|date:"d/m/Y H:i:s" }}</td>
+          <td class="queue-table__td">
+            <strong>{{ wcheck.listing.external_id }}</strong>
+            <div class="kpi-card__sub">
+              {{ wcheck.listing.account.name }} | SKU: {{ wcheck.listing.sku_readonly|default:"N/A" }}
+            </div>
+          </td>
+          <td class="queue-table__td">
+            <span class="chip chip--filter">{{ wcheck.get_checkpoint_display }}</span>
+          </td>
+          <td class="queue-table__td">
+            {% if wcheck.status == 'OK' %}
+            <span class="chip chip--selected">{{ wcheck.get_status_display }}</span>
+            {% else %}
+            <span class="chip chip--warning">{{ wcheck.get_status_display }}</span>
+            {% endif %}
+          </td>
+          <td class="queue-table__td">{{ wcheck.notes }}</td>
+          <td class="queue-table__td">
+            {% if wcheck.proposal_id %}
+            <a href="{% url 'dashboard:proposal_detail' wcheck.proposal_id %}#sec-audit-timeline" class="btn btn--outline-blue">
+              Abrir Proposta #{{ wcheck.proposal_id }}
+            </a>
+            {% else %}
+            <a href="{% url 'dashboard:catalog_list' %}?q={{ wcheck.listing.external_id }}" class="btn btn--outline-blue">
+              Ver Anúncio
+            </a>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td class="queue-table__td" colspan="6">
+            Nenhuma verificação do Guardião WeDrop registrada ainda.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

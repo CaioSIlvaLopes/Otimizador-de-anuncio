@@ -15,6 +15,8 @@ from apps.catalog.management.commands.seed_mock_wedrop_listings import (
     MOCK_CATEGORY_ATTRIBUTES,
 )
 from apps.catalog.models import Listing, ListingSnapshot, ListingStatus
+from apps.governance.models import AuditEventTypeChoices
+from apps.governance.services.audit import record_audit_event
 
 ALLOWED_IMAGE_EXTENSIONS: set[str] = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
@@ -190,6 +192,16 @@ def _create_listing_with_baseline(
             category_attributes_json=MOCK_CATEGORY_ATTRIBUTES,
             is_baseline=True,
         )
+    record_audit_event(
+        listing=listing,
+        event_type=AuditEventTypeChoices.DETECTED,
+        summary=f"Anúncio {listing.external_id} importado em lote com Snapshot Baseline imutável.",
+        metadata={
+            "source": "batch_import",
+            "sku_readonly": listing.sku_readonly,
+            "sold_quantity": listing.sold_quantity,
+        },
+    )
     return listing
 
 

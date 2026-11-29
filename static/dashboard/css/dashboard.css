@@ -2277,6 +2277,149 @@ code {
 }
 
 /* ==========================================================================
+   Block: audit-timeline & wedrop-guardian (Item 33 — Governança Pós-Patch MP072)
+   ========================================================================== */
+.audit-section {
+  background: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
+  padding: 1.35rem;
+  margin-top: 1.5rem;
+  margin-bottom: 1.5rem;
+  box-shadow: var(--shadow-level-3);
+}
+
+.audit-section__header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.audit-section__title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.wedrop-guardian {
+  background-color: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  padding: 1.1rem;
+  margin-bottom: 1.35rem;
+  box-shadow: var(--shadow-level-1);
+}
+
+.wedrop-guardian--ok {
+  border-color: var(--mp-burning-flame);
+}
+
+.wedrop-guardian--alert {
+  border-color: var(--mp-truffle);
+  background: linear-gradient(180deg, rgba(163, 81, 57, 0.16) 0%, var(--surface-1) 100%);
+}
+
+.wedrop-guardian__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.wedrop-guardian__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.audit-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding-left: 1.35rem;
+  border-left: 2px solid var(--border-subtle);
+  margin-left: 0.45rem;
+}
+
+.audit-timeline__item {
+  position: relative;
+  background-color: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 0.85rem 1.05rem;
+  box-shadow: var(--shadow-level-1);
+}
+
+.audit-timeline__item--positive {
+  border-left: 4px solid var(--mp-burning-flame);
+}
+
+.audit-timeline__item--neutral {
+  border-left: 4px solid var(--mp-blue-fantastic);
+}
+
+.audit-timeline__item--alert {
+  border-left: 4px solid var(--mp-truffle);
+}
+
+.audit-timeline__dot {
+  position: absolute;
+  left: -1.85rem;
+  top: 1.05rem;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background-color: var(--mp-blue-fantastic);
+  border: 2px solid var(--mp-palladian);
+  box-shadow: var(--shadow-level-1);
+}
+
+.audit-timeline__dot--positive {
+  background-color: var(--mp-burning-flame);
+}
+
+.audit-timeline__dot--neutral {
+  background-color: var(--mp-blue-fantastic);
+}
+
+.audit-timeline__dot--alert {
+  background-color: var(--mp-truffle);
+}
+
+.audit-timeline__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.38rem;
+}
+
+.audit-timeline__summary {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.45;
+}
+
+.audit-timeline__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.45rem;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
    Breakpoints Responsivos (Mobile-First -> Tablet 768px -> Desktop 1024px)
    ========================================================================== */
 @media (min-width: 768px) {
